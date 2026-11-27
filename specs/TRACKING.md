@@ -15,6 +15,7 @@ _Last updated: 2026-11-27_
 | [F013](F013-reset-simulated-values/) | Reset simulated values (one or many variables) | **Verifying** | [✓](F013-reset-simulated-values/study.md) | [✓](F013-reset-simulated-values/plan.md) | [✓](F013-reset-simulated-values/spec.md) | [✓](F013-reset-simulated-values/prd.md) | [✓](F013-reset-simulated-values/tasks.md) | Owner checklist in tasks.md; then Gate C |
 | [F012](F012-resizable-main-window/) | Resizable main window (WinForms) | **Verifying** | [✓](F012-resizable-main-window/study.md) | [✓](F012-resizable-main-window/plan.md) | [✓](F012-resizable-main-window/spec.md) | [✓](F012-resizable-main-window/prd.md) | [✓](F012-resizable-main-window/tasks.md) | Owner checklist in tasks.md; then Gate C |
 | [F015](F015-hardening/) | Hardening: SQLite security update, startup messages in the log panel, one copy per folder, port check | **Done** (verified) | [✓](F015-hardening/study.md) | [✓](F015-hardening/plan.md) | [✓](F015-hardening/spec.md) | [✓](F015-hardening/prd.md) | [✓](F015-hardening/tasks.md) | — |
+| [F016](F016-s7-analyzer/) | S7 Analyzer: WPF troubleshooting and trend-analysis client (programme) | **Awaiting approval** (Gate A) | [✓](F016-s7-analyzer/study.md) | [✓](F016-s7-analyzer/plan.md) | n/a | n/a | n/a | Owner: decide D1–D13 in plan.md; on approval register F017–F030 |
 
 ## Roadmap (approved with F002 on 2026-11-27)
 
@@ -29,6 +30,27 @@ _Last updated: 2026-11-27_
 | F009 | Import / export *(optional)* | F006 | S | Proposed |
 | F010 | Packaging and release | F005–F008 | S–M | Proposed |
 | F011 | Parity review (both apps kept, F002 D6) | F010 | S | Proposed |
+
+## Roadmap proposed with F016 (pending Gate A)
+
+IDs **F017–F030 are reserved** for this roadmap; they become *Proposed* when F016 is approved. Details: [F016 study §10](F016-s7-analyzer/study.md#10-proposed-roadmap).
+
+| ID | Feature | Depends on | Size |
+|----|---------|------------|------|
+| F017 | Analyzer foundations: solution, Core model, tests | — | M |
+| F018 | S7 driver layer (Sharp7) and PDU-aware read planner | F017 | L |
+| F019 | Acquisition engine and unified timebase | F018 | L |
+| F020 | Analyzer WPF shell | F017 | M |
+| F021 | Connections and signals tree | F019, F020 | M |
+| F022 | Charting core (stacked panes, shared time axis, multiple Y axes) | F019, F020 | L |
+| F023 | Markers, statistics and values table | F022 | M |
+| F024 | Recording to disk and offline analysis | F019 | L |
+| F025 | Signal import (soft PLC config, CSV, TIA tag tables, DB sources, STEP 7 symbols) | F021 | L |
+| F026 | Export and reporting | F023, F024 | S |
+| F027 | Triggers and event recording *(optional)* | F024 | M |
+| F028 | Snap7 native driver *(optional)* | F018 | S |
+| F029 | PLC-buffered fast acquisition *(optional)* | F019 | M |
+| F030 | Analyzer packaging, soak and release | F021–F026 | S–M |
 
 ## Approval log
 
@@ -73,3 +95,4 @@ _Last updated: 2026-11-27_
 | 2026-11-27 | — | Target .NET 10 in both projects (committed) |
 | 2026-11-27 | F015 | Registered and built (owner request): Microsoft.Data.Sqlite 9.0.0 → 11.0.0 (advisory fixed, audit clean), early startup messages shown in the log panel, single instance per folder, port-in-use check; all requirements verified |
 | 2026-11-27 | — | Docs sweep: README rewritten (.NET 10, real layout, features); Developer Guide rewritten (architecture, threading rules, schema, API, testing, deployment); User Guide installation, window layout and troubleshooting updated |
+| 2026-11-27 | F016 | Registered (owner request: WPF troubleshooting and trend-analysis client for S7 PLCs, iba-style but original). Programme study and plan written: acquisition and unified timebase, read planner, Sharp7 vs Snap7, charting options, recording and project formats, architecture, UX, risks; roadmap F017–F030 reserved; D1–D13 awaiting approval (Gate A). No code |
