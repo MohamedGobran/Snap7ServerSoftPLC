@@ -96,6 +96,16 @@ The Snap7 Soft PLC Server is a Windows desktop application that emulates a Sieme
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
+### Resizing the Window
+- **Resize or maximize** the window freely. The lists and the log use the extra space; the top bar keeps its size, with **Network Config** at the right edge.
+- **Drag the splitters:**
+  - the bar between *Data Blocks* and *Variables* shares the width,
+  - the bar above *Log* sets the log height. The log keeps that height when you resize the window.
+- **Buttons wrap onto a second row** when a panel gets narrow, so they never overlap.
+- **The Comment column widens** to fill the Variables list.
+- **Minimum window size:** 800 × 520.
+- **The window opens the way you left it.** Size, position, maximized state and both splitters are saved in `window-layout.json` next to the exe. Delete that file to go back to the default layout. If the saved position is on a monitor that is no longer connected, the window opens centred instead.
+
 ### Control Elements
 
 **Server Controls:**

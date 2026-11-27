@@ -28,11 +28,25 @@ namespace SnapServerSoftPLC
         private volatile bool closing;
         private string? lastTimerError;
 
+        // Smallest useful pane sizes (F012). Set here, not in the designer: SplitContainer can throw
+        // when minimum sizes are applied before the control has its final size.
+        private const int DataBlocksPaneMin = 200, VariablesPaneMin = 300, DataAreaMin = 150, LogPaneMin = 50;
+        private const int CommentColumnMin = 120;
+        private readonly WindowLayout? savedLayout;
+
         public Form1()
         {
             InitializeComponent();
             txtLog.MaxLength = 0; // no edit-control limit; the length is bounded by MaxLogLines
             SetUpLogContextMenu();
+
+            splitData.Panel1MinSize = DataBlocksPaneMin;
+            splitData.Panel2MinSize = VariablesPaneMin;
+            splitMain.Panel1MinSize = DataAreaMin;
+            splitMain.Panel2MinSize = LogPaneMin;
+            lstVariables.Resize += (s, e) => FitCommentColumn();
+            savedLayout = WindowLayout.Load(uiLog);
+            RestoreWindowBounds();
 
             plcManager = new PLCManager();
             plcManager.StatusChanged += PLCManager_StatusChanged;
@@ -139,6 +153,8 @@ namespace SnapServerSoftPLC
         /// <summary>Tells the user when the previous session ended without a normal shutdown.</summary>
         private void Form1_Shown(object? sender, EventArgs e)
         {
+            RestoreSplitters();
+
             if (!AppLog.IsFileLoggingActive)
                 LogMessage($"Warning: file logging is not available ({AppLog.InitializationError})");
 
@@ -158,6 +174,98 @@ namespace SnapServerSoftPLC
                 if (answer == DialogResult.Yes)
                     AppPaths.OpenLogFolder();
             }
+        }
+
+        // ---- Window layout (F012) ----
+
+        /// <summary>Applies the saved size and position, unless it would be off every connected screen.</summary>
+        private void RestoreWindowBounds()
+        {
+            if (savedLayout == null) return;
+
+            if (savedLayout.IsOnScreen())
+            {
+                StartPosition = FormStartPosition.Manual;
+                Bounds = savedLayout.Bounds; // MinimumSize still applies
+            }
+            if (savedLayout.Maximized)
+                WindowState = FormWindowState.Maximized;
+        }
+
+        /// <summary>Applies the saved splitter positions once the window has its final size.</summary>
+        private void RestoreSplitters()
+        {
+            try
+            {
+                if (savedLayout != null)
+                {
+                    if (savedLayout.DataSplitRatio > 0 && savedLayout.DataSplitRatio < 1)
+                    {
+                        splitData.SplitterDistance = ClampSplitter(
+                            (int)Math.Round(savedLayout.DataSplitRatio * splitData.Width),
+                            splitData.Panel1MinSize, splitData.Width - splitData.Panel2MinSize - splitData.SplitterWidth);
+                    }
+                    if (savedLayout.LogHeight > 0)
+                    {
+                        splitMain.SplitterDistance = ClampSplitter(
+                            splitMain.Height - splitMain.SplitterWidth - savedLayout.LogHeight,
+                            splitMain.Panel1MinSize, splitMain.Height - splitMain.Panel2MinSize - splitMain.SplitterWidth);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                uiLog.LogWarning(ex, "Could not restore the splitter positions");
+            }
+            FitCommentColumn();
+        }
+
+        private static int ClampSplitter(int value, int min, int max) =>
+            max < min ? min : Math.Min(Math.Max(value, min), max);
+
+        /// <summary>Saves size, position, maximized state and splitters for the next start.</summary>
+        private void SaveWindowLayout()
+        {
+            try
+            {
+                var bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+                bool minimized = WindowState == FormWindowState.Minimized;
+                var layout = new WindowLayout
+                {
+                    Left = bounds.Left,
+                    Top = bounds.Top,
+                    Width = bounds.Width,
+                    Height = bounds.Height,
+                    Maximized = WindowState == FormWindowState.Maximized,
+                    // While minimized the panes may have no real size; keep what was saved before.
+                    DataSplitRatio = !minimized && splitData.Width > 0
+                        ? (double)splitData.SplitterDistance / splitData.Width
+                        : savedLayout?.DataSplitRatio ?? 0,
+                    LogHeight = !minimized && splitMain.Panel2.Height > 0
+                        ? splitMain.Panel2.Height
+                        : savedLayout?.LogHeight ?? 0
+                };
+                layout.Save(uiLog);
+            }
+            catch (Exception ex)
+            {
+                uiLog.LogWarning(ex, "Could not save the window layout");
+            }
+        }
+
+        /// <summary>Gives the Comment column whatever width the other columns leave (F012 D4).</summary>
+        private void FitCommentColumn()
+        {
+            int others = 0;
+            foreach (ColumnHeader column in lstVariables.Columns)
+            {
+                if (column != colVarComment)
+                    others += column.Width;
+            }
+
+            int width = Math.Max(CommentColumnMin, lstVariables.ClientSize.Width - others);
+            if (colVarComment.Width != width)
+                colVarComment.Width = width;
         }
 
         private void btnStartPLC_Click(object sender, EventArgs e)
@@ -471,6 +579,8 @@ namespace SnapServerSoftPLC
                     }
                 }
             }
+
+            FitCommentColumn(); // a vertical scrollbar may have appeared or gone
         }
 
         private void UpdateUIForPLCState()
@@ -781,6 +891,7 @@ namespace SnapServerSoftPLC
             // Stop UI producers first, then shut the PLC down. Messages raised during shutdown
             // still reach the log file; they are no longer shown.
             closing = true;
+            SaveWindowLayout();
             timerStatus.Stop();
             plcManager.StatusChanged -= PLCManager_StatusChanged;
             plcManager.DataBlocksChanged -= PLCManager_DataBlocksChanged;

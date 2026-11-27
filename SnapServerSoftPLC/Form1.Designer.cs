@@ -43,10 +43,12 @@
             lblClients = new Label();
             lblServerStatus = new Label();
             grpDataBlocks = new GroupBox();
+            flowDataBlockButtons = new FlowLayoutPanel();
             btnRemoveDataBlock = new Button();
             btnAddDataBlock = new Button();
             lstDataBlocks = new ListBox();
             grpVariables = new GroupBox();
+            flowVariableButtons = new FlowLayoutPanel();
             btnUpdateValue = new Button();
             btnGroupAddVariable = new Button();
             btnAddVariable = new Button();
@@ -63,15 +65,29 @@
             statusLabel = new ToolStripStatusLabel();
             statusLogFolder = new ToolStripStatusLabel();
             timerStatus = new System.Windows.Forms.Timer(components);
+            panelHeader = new Panel();
+            splitMain = new SplitContainer();
+            splitData = new SplitContainer();
             grpStatus.SuspendLayout();
             grpDataBlocks.SuspendLayout();
+            flowDataBlockButtons.SuspendLayout();
             grpVariables.SuspendLayout();
+            flowVariableButtons.SuspendLayout();
             grpLog.SuspendLayout();
             statusStrip.SuspendLayout();
+            panelHeader.SuspendLayout();
+            ((System.ComponentModel.ISupportInitialize)splitMain).BeginInit();
+            splitMain.Panel1.SuspendLayout();
+            splitMain.Panel2.SuspendLayout();
+            splitMain.SuspendLayout();
+            ((System.ComponentModel.ISupportInitialize)splitData).BeginInit();
+            splitData.Panel1.SuspendLayout();
+            splitData.Panel2.SuspendLayout();
+            splitData.SuspendLayout();
             SuspendLayout();
-            // 
+            //
             // btnStartPLC
-            // 
+            //
             btnStartPLC.BackColor = Color.LightGreen;
             btnStartPLC.Font = new Font("Microsoft Sans Serif", 10F, FontStyle.Bold);
             btnStartPLC.Location = new Point(14, 14);
@@ -82,9 +98,9 @@
             btnStartPLC.Text = "Start PLC";
             btnStartPLC.UseVisualStyleBackColor = false;
             btnStartPLC.Click += btnStartPLC_Click;
-            // 
+            //
             // btnStopPLC
-            // 
+            //
             btnStopPLC.BackColor = Color.LightCoral;
             btnStopPLC.Enabled = false;
             btnStopPLC.Font = new Font("Microsoft Sans Serif", 10F, FontStyle.Bold);
@@ -96,20 +112,21 @@
             btnStopPLC.Text = "Stop PLC";
             btnStopPLC.UseVisualStyleBackColor = false;
             btnStopPLC.Click += btnStopPLC_Click;
-            // 
+            //
             // btnNetworkConfig
-            // 
-            btnNetworkConfig.Location = new Point(618, 14);
+            //
+            btnNetworkConfig.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            btnNetworkConfig.Location = new Point(802, 14);
             btnNetworkConfig.Margin = new Padding(4, 3, 4, 3);
             btnNetworkConfig.Name = "btnNetworkConfig";
             btnNetworkConfig.Size = new Size(117, 40);
-            btnNetworkConfig.TabIndex = 17;
+            btnNetworkConfig.TabIndex = 3;
             btnNetworkConfig.Text = "Network Config";
             btnNetworkConfig.UseVisualStyleBackColor = true;
             btnNetworkConfig.Click += btnNetworkConfig_Click;
-            // 
+            //
             // lblStatus
-            // 
+            //
             lblStatus.AutoSize = true;
             lblStatus.Font = new Font("Microsoft Sans Serif", 9F, FontStyle.Bold);
             lblStatus.ForeColor = Color.Red;
@@ -119,76 +136,9 @@
             lblStatus.Size = new Size(60, 15);
             lblStatus.TabIndex = 0;
             lblStatus.Text = "Stopped";
-            // 
-            // btnEditDataBlock
-            // 
-            btnEditDataBlock.Location = new Point(196, 183);
-            btnEditDataBlock.Margin = new Padding(4, 3, 4, 3);
-            btnEditDataBlock.Name = "btnEditDataBlock";
-            btnEditDataBlock.Size = new Size(88, 27);
-            btnEditDataBlock.TabIndex = 3;
-            btnEditDataBlock.Text = "Edit DB";
-            btnEditDataBlock.UseVisualStyleBackColor = true;
-            btnEditDataBlock.Click += btnEditDataBlock_Click;
-            // 
-            // btnCopyDataBlock
-            // 
-            btnCopyDataBlock.Location = new Point(7, 217);
-            btnCopyDataBlock.Margin = new Padding(4, 3, 4, 3);
-            btnCopyDataBlock.Name = "btnCopyDataBlock";
-            btnCopyDataBlock.Size = new Size(88, 27);
-            btnCopyDataBlock.TabIndex = 4;
-            btnCopyDataBlock.Text = "Copy DB";
-            btnCopyDataBlock.UseVisualStyleBackColor = true;
-            btnCopyDataBlock.Click += btnCopyDataBlock_Click;
-            // 
-            // btnEditVariable
-            // 
-            btnEditVariable.Location = new Point(333, 183);
-            btnEditVariable.Margin = new Padding(4, 3, 4, 3);
-            btnEditVariable.Name = "btnEditVariable";
-            btnEditVariable.Size = new Size(88, 27);
-            btnEditVariable.TabIndex = 3;
-            btnEditVariable.Text = "Edit Variable";
-            btnEditVariable.UseVisualStyleBackColor = true;
-            btnEditVariable.Click += btnEditVariable_Click;
-            // 
-            // btnDeleteVariable
-            // 
-            btnDeleteVariable.Location = new Point(438, 183);
-            btnDeleteVariable.Margin = new Padding(4, 3, 4, 3);
-            btnDeleteVariable.Name = "btnDeleteVariable";
-            btnDeleteVariable.Size = new Size(88, 27);
-            btnDeleteVariable.TabIndex = 4;
-            btnDeleteVariable.Text = "Delete Variable";
-            btnDeleteVariable.UseVisualStyleBackColor = true;
-            btnDeleteVariable.Click += btnDeleteVariable_Click;
-            //
-            // btnSimulation
-            //
-            btnSimulation.Location = new Point(7, 217);
-            btnSimulation.Margin = new Padding(4, 3, 4, 3);
-            btnSimulation.Name = "btnSimulation";
-            btnSimulation.Size = new Size(99, 27);
-            btnSimulation.TabIndex = 5;
-            btnSimulation.Text = "Simulation...";
-            btnSimulation.UseVisualStyleBackColor = true;
-            btnSimulation.Click += btnSimulation_Click;
-            //
-            // btnDbSimulation
-            //
-            btnDbSimulation.Enabled = false;
-            btnDbSimulation.Location = new Point(102, 217);
-            btnDbSimulation.Margin = new Padding(4, 3, 4, 3);
-            btnDbSimulation.Name = "btnDbSimulation";
-            btnDbSimulation.Size = new Size(120, 27);
-            btnDbSimulation.TabIndex = 5;
-            btnDbSimulation.Text = "Start DB Sim";
-            btnDbSimulation.UseVisualStyleBackColor = true;
-            btnDbSimulation.Click += btnDbSimulation_Click;
             //
             // grpStatus
-            // 
+            //
             grpStatus.Controls.Add(lblClients);
             grpStatus.Controls.Add(lblServerStatus);
             grpStatus.Controls.Add(lblStatus);
@@ -200,9 +150,9 @@
             grpStatus.TabIndex = 2;
             grpStatus.TabStop = false;
             grpStatus.Text = "Server Status";
-            // 
+            //
             // lblClients
-            // 
+            //
             lblClients.AutoSize = true;
             lblClients.Location = new Point(7, 60);
             lblClients.Margin = new Padding(4, 0, 4, 0);
@@ -210,9 +160,9 @@
             lblClients.Size = new Size(55, 15);
             lblClients.TabIndex = 2;
             lblClients.Text = "Clients: 0";
-            // 
+            //
             // lblServerStatus
-            // 
+            //
             lblServerStatus.AutoSize = true;
             lblServerStatus.Location = new Point(7, 40);
             lblServerStatus.Margin = new Padding(4, 0, 4, 0);
@@ -220,141 +170,214 @@
             lblServerStatus.Size = new Size(64, 15);
             lblServerStatus.TabIndex = 1;
             lblServerStatus.Text = "Server: Idle";
-            // 
-            // grpDataBlocks
-            // 
-            grpDataBlocks.Controls.Add(btnDbSimulation);
-            grpDataBlocks.Controls.Add(btnCopyDataBlock);
-            grpDataBlocks.Controls.Add(btnEditDataBlock);
-            grpDataBlocks.Controls.Add(btnRemoveDataBlock);
-            grpDataBlocks.Controls.Add(btnAddDataBlock);
-            grpDataBlocks.Controls.Add(lstDataBlocks);
-            grpDataBlocks.Location = new Point(14, 113);
-            grpDataBlocks.Margin = new Padding(4, 3, 4, 3);
-            grpDataBlocks.Name = "grpDataBlocks";
-            grpDataBlocks.Padding = new Padding(4, 3, 4, 3);
-            grpDataBlocks.Size = new Size(292, 254);
-            grpDataBlocks.TabIndex = 3;
-            grpDataBlocks.TabStop = false;
-            grpDataBlocks.Text = "Data Blocks";
-            // 
-            // btnRemoveDataBlock
-            // 
-            btnRemoveDataBlock.Location = new Point(102, 183);
-            btnRemoveDataBlock.Margin = new Padding(4, 3, 4, 3);
-            btnRemoveDataBlock.Name = "btnRemoveDataBlock";
-            btnRemoveDataBlock.Size = new Size(88, 27);
-            btnRemoveDataBlock.TabIndex = 2;
-            btnRemoveDataBlock.Text = "Remove DB";
-            btnRemoveDataBlock.UseVisualStyleBackColor = true;
-            btnRemoveDataBlock.Click += btnRemoveDataBlock_Click;
-            // 
+            //
+            // panelHeader
+            //
+            panelHeader.Controls.Add(btnStartPLC);
+            panelHeader.Controls.Add(btnStopPLC);
+            panelHeader.Controls.Add(grpStatus);
+            panelHeader.Controls.Add(btnNetworkConfig);
+            panelHeader.Dock = DockStyle.Top;
+            panelHeader.Location = new Point(0, 0);
+            panelHeader.Name = "panelHeader";
+            panelHeader.Size = new Size(933, 112);
+            panelHeader.TabIndex = 0;
+            //
             // btnAddDataBlock
-            // 
-            btnAddDataBlock.Location = new Point(7, 183);
-            btnAddDataBlock.Margin = new Padding(4, 3, 4, 3);
+            //
+            btnAddDataBlock.Margin = new Padding(3);
             btnAddDataBlock.Name = "btnAddDataBlock";
             btnAddDataBlock.Size = new Size(88, 27);
-            btnAddDataBlock.TabIndex = 1;
+            btnAddDataBlock.TabIndex = 0;
             btnAddDataBlock.Text = "Add DB";
             btnAddDataBlock.UseVisualStyleBackColor = true;
             btnAddDataBlock.Click += btnAddDataBlock_Click;
-            // 
+            //
+            // btnRemoveDataBlock
+            //
+            btnRemoveDataBlock.Margin = new Padding(3);
+            btnRemoveDataBlock.Name = "btnRemoveDataBlock";
+            btnRemoveDataBlock.Size = new Size(88, 27);
+            btnRemoveDataBlock.TabIndex = 1;
+            btnRemoveDataBlock.Text = "Remove DB";
+            btnRemoveDataBlock.UseVisualStyleBackColor = true;
+            btnRemoveDataBlock.Click += btnRemoveDataBlock_Click;
+            //
+            // btnEditDataBlock
+            //
+            btnEditDataBlock.Margin = new Padding(3);
+            btnEditDataBlock.Name = "btnEditDataBlock";
+            btnEditDataBlock.Size = new Size(88, 27);
+            btnEditDataBlock.TabIndex = 2;
+            btnEditDataBlock.Text = "Edit DB";
+            btnEditDataBlock.UseVisualStyleBackColor = true;
+            btnEditDataBlock.Click += btnEditDataBlock_Click;
+            //
+            // btnCopyDataBlock
+            //
+            btnCopyDataBlock.Margin = new Padding(3);
+            btnCopyDataBlock.Name = "btnCopyDataBlock";
+            btnCopyDataBlock.Size = new Size(88, 27);
+            btnCopyDataBlock.TabIndex = 3;
+            btnCopyDataBlock.Text = "Copy DB";
+            btnCopyDataBlock.UseVisualStyleBackColor = true;
+            btnCopyDataBlock.Click += btnCopyDataBlock_Click;
+            //
+            // btnDbSimulation
+            //
+            btnDbSimulation.Enabled = false;
+            btnDbSimulation.Margin = new Padding(3);
+            btnDbSimulation.Name = "btnDbSimulation";
+            btnDbSimulation.Size = new Size(120, 27);
+            btnDbSimulation.TabIndex = 4;
+            btnDbSimulation.Text = "Start DB Sim";
+            btnDbSimulation.UseVisualStyleBackColor = true;
+            btnDbSimulation.Click += btnDbSimulation_Click;
+            //
+            // flowDataBlockButtons
+            //
+            flowDataBlockButtons.AutoSize = true;
+            flowDataBlockButtons.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            flowDataBlockButtons.Controls.Add(btnAddDataBlock);
+            flowDataBlockButtons.Controls.Add(btnRemoveDataBlock);
+            flowDataBlockButtons.Controls.Add(btnEditDataBlock);
+            flowDataBlockButtons.Controls.Add(btnCopyDataBlock);
+            flowDataBlockButtons.Controls.Add(btnDbSimulation);
+            flowDataBlockButtons.Dock = DockStyle.Bottom;
+            flowDataBlockButtons.Name = "flowDataBlockButtons";
+            flowDataBlockButtons.Padding = new Padding(0, 3, 0, 0);
+            flowDataBlockButtons.TabIndex = 1;
+            //
             // lstDataBlocks
-            // 
+            //
+            lstDataBlocks.Dock = DockStyle.Fill;
             lstDataBlocks.FormattingEnabled = true;
-            lstDataBlocks.Location = new Point(7, 22);
+            lstDataBlocks.IntegralHeight = false;
             lstDataBlocks.Margin = new Padding(4, 3, 4, 3);
             lstDataBlocks.Name = "lstDataBlocks";
-            lstDataBlocks.Size = new Size(277, 154);
             lstDataBlocks.TabIndex = 0;
             lstDataBlocks.SelectedIndexChanged += lstDataBlocks_SelectedIndexChanged;
-            // 
-            // grpVariables
-            // 
-            grpVariables.Controls.Add(btnSimulation);
-            grpVariables.Controls.Add(btnDeleteVariable);
-            grpVariables.Controls.Add(btnEditVariable);
-            grpVariables.Controls.Add(btnUpdateValue);
-            grpVariables.Controls.Add(btnGroupAddVariable);
-            grpVariables.Controls.Add(btnAddVariable);
-            grpVariables.Controls.Add(lstVariables);
-            grpVariables.Location = new Point(313, 113);
-            grpVariables.Margin = new Padding(4, 3, 4, 3);
-            grpVariables.Name = "grpVariables";
-            grpVariables.Padding = new Padding(4, 3, 4, 3);
-            grpVariables.Size = new Size(607, 254);
-            grpVariables.TabIndex = 4;
-            grpVariables.TabStop = false;
-            grpVariables.Text = "Variables";
-            // 
+            //
+            // grpDataBlocks
+            //
+            grpDataBlocks.Controls.Add(lstDataBlocks);
+            grpDataBlocks.Controls.Add(flowDataBlockButtons);
+            grpDataBlocks.Dock = DockStyle.Fill;
+            grpDataBlocks.Margin = new Padding(4, 3, 4, 3);
+            grpDataBlocks.Name = "grpDataBlocks";
+            grpDataBlocks.Padding = new Padding(4, 3, 4, 3);
+            grpDataBlocks.TabIndex = 0;
+            grpDataBlocks.TabStop = false;
+            grpDataBlocks.Text = "Data Blocks";
+            //
+            // btnAddVariable
+            //
+            btnAddVariable.Margin = new Padding(3);
+            btnAddVariable.Name = "btnAddVariable";
+            btnAddVariable.Size = new Size(88, 27);
+            btnAddVariable.TabIndex = 0;
+            btnAddVariable.Text = "Add Variable";
+            btnAddVariable.UseVisualStyleBackColor = true;
+            btnAddVariable.Click += btnAddVariable_Click;
+            //
+            // btnGroupAddVariable
+            //
+            btnGroupAddVariable.Margin = new Padding(3);
+            btnGroupAddVariable.Name = "btnGroupAddVariable";
+            btnGroupAddVariable.Size = new Size(88, 27);
+            btnGroupAddVariable.TabIndex = 1;
+            btnGroupAddVariable.Text = "Add Group";
+            btnGroupAddVariable.UseVisualStyleBackColor = true;
+            btnGroupAddVariable.Click += btnGroupAddVariable_Click;
+            //
             // btnUpdateValue
-            // 
-            btnUpdateValue.Location = new Point(217, 183);
-            btnUpdateValue.Margin = new Padding(4, 3, 4, 3);
+            //
+            btnUpdateValue.Margin = new Padding(3);
             btnUpdateValue.Name = "btnUpdateValue";
             btnUpdateValue.Size = new Size(99, 27);
             btnUpdateValue.TabIndex = 2;
             btnUpdateValue.Text = "Update Value";
             btnUpdateValue.UseVisualStyleBackColor = true;
             btnUpdateValue.Click += btnUpdateValue_Click;
-            // 
-            // btnGroupAddVariable
-            // 
-            btnGroupAddVariable.Location = new Point(112, 183);
-            btnGroupAddVariable.Margin = new Padding(4, 3, 4, 3);
-            btnGroupAddVariable.Name = "btnGroupAddVariable";
-            btnGroupAddVariable.Size = new Size(88, 27);
-            btnGroupAddVariable.TabIndex = 2;
-            btnGroupAddVariable.Text = "Add Group";
-            btnGroupAddVariable.UseVisualStyleBackColor = true;
-            btnGroupAddVariable.Click += btnGroupAddVariable_Click;
-            // 
-            // btnAddVariable
-            // 
-            btnAddVariable.Location = new Point(7, 183);
-            btnAddVariable.Margin = new Padding(4, 3, 4, 3);
-            btnAddVariable.Name = "btnAddVariable";
-            btnAddVariable.Size = new Size(88, 27);
-            btnAddVariable.TabIndex = 1;
-            btnAddVariable.Text = "Add Variable";
-            btnAddVariable.UseVisualStyleBackColor = true;
-            btnAddVariable.Click += btnAddVariable_Click;
-            // 
+            //
+            // btnEditVariable
+            //
+            btnEditVariable.Margin = new Padding(3);
+            btnEditVariable.Name = "btnEditVariable";
+            btnEditVariable.Size = new Size(88, 27);
+            btnEditVariable.TabIndex = 3;
+            btnEditVariable.Text = "Edit Variable";
+            btnEditVariable.UseVisualStyleBackColor = true;
+            btnEditVariable.Click += btnEditVariable_Click;
+            //
+            // btnDeleteVariable
+            //
+            btnDeleteVariable.Margin = new Padding(3);
+            btnDeleteVariable.Name = "btnDeleteVariable";
+            btnDeleteVariable.Size = new Size(88, 27);
+            btnDeleteVariable.TabIndex = 4;
+            btnDeleteVariable.Text = "Delete Variable";
+            btnDeleteVariable.UseVisualStyleBackColor = true;
+            btnDeleteVariable.Click += btnDeleteVariable_Click;
+            //
+            // btnSimulation
+            //
+            btnSimulation.Margin = new Padding(3);
+            btnSimulation.Name = "btnSimulation";
+            btnSimulation.Size = new Size(99, 27);
+            btnSimulation.TabIndex = 5;
+            btnSimulation.Text = "Simulation...";
+            btnSimulation.UseVisualStyleBackColor = true;
+            btnSimulation.Click += btnSimulation_Click;
+            //
+            // flowVariableButtons
+            //
+            flowVariableButtons.AutoSize = true;
+            flowVariableButtons.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            flowVariableButtons.Controls.Add(btnAddVariable);
+            flowVariableButtons.Controls.Add(btnGroupAddVariable);
+            flowVariableButtons.Controls.Add(btnUpdateValue);
+            flowVariableButtons.Controls.Add(btnEditVariable);
+            flowVariableButtons.Controls.Add(btnDeleteVariable);
+            flowVariableButtons.Controls.Add(btnSimulation);
+            flowVariableButtons.Dock = DockStyle.Bottom;
+            flowVariableButtons.Name = "flowVariableButtons";
+            flowVariableButtons.Padding = new Padding(0, 3, 0, 0);
+            flowVariableButtons.TabIndex = 1;
+            //
             // lstVariables
-            // 
+            //
             lstVariables.Columns.AddRange(new ColumnHeader[] { colVarName, colVarType, colVarOffset, colVarValue, colVarComment, colVarSimulation });
+            lstVariables.Dock = DockStyle.Fill;
             lstVariables.FullRowSelect = true;
             lstVariables.GridLines = true;
-            lstVariables.Location = new Point(7, 22);
             lstVariables.Margin = new Padding(4, 3, 4, 3);
             lstVariables.Name = "lstVariables";
-            lstVariables.Size = new Size(592, 154);
             lstVariables.TabIndex = 0;
             lstVariables.UseCompatibleStateImageBehavior = false;
             lstVariables.View = View.Details;
-            // 
+            //
             // colVarName
-            // 
+            //
             colVarName.Text = "Name";
             colVarName.Width = 100;
-            // 
+            //
             // colVarType
-            // 
+            //
             colVarType.Text = "Type";
-            // 
+            //
             // colVarOffset
-            // 
+            //
             colVarOffset.Text = "Offset";
             colVarOffset.Width = 50;
-            // 
+            //
             // colVarValue
-            // 
+            //
             colVarValue.Text = "Value";
             colVarValue.Width = 80;
-            // 
+            //
             // colVarComment
-            // 
+            //
             colVarComment.Text = "Comment";
             colVarComment.Width = 120;
             //
@@ -362,42 +385,92 @@
             //
             colVarSimulation.Text = "Simulation";
             colVarSimulation.Width = 160;
-            // 
+            //
+            // grpVariables
+            //
+            grpVariables.Controls.Add(lstVariables);
+            grpVariables.Controls.Add(flowVariableButtons);
+            grpVariables.Dock = DockStyle.Fill;
+            grpVariables.Margin = new Padding(4, 3, 4, 3);
+            grpVariables.Name = "grpVariables";
+            grpVariables.Padding = new Padding(4, 3, 4, 3);
+            grpVariables.TabIndex = 0;
+            grpVariables.TabStop = false;
+            grpVariables.Text = "Variables";
+            //
+            // splitData
+            //
+            splitData.Dock = DockStyle.Fill;
+            splitData.Location = new Point(10, 0);
+            splitData.Name = "splitData";
+            //
+            // splitData.Panel1
+            //
+            splitData.Panel1.Controls.Add(grpDataBlocks);
+            //
+            // splitData.Panel2
+            //
+            splitData.Panel2.Controls.Add(grpVariables);
+            splitData.Size = new Size(913, 272);
+            splitData.SplitterDistance = 306;
+            splitData.SplitterWidth = 6;
+            splitData.TabIndex = 0;
+            //
             // txtLog
-            // 
-            txtLog.Location = new Point(7, 22);
+            //
+            txtLog.Dock = DockStyle.Fill;
             txtLog.Margin = new Padding(4, 3, 4, 3);
             txtLog.Multiline = true;
             txtLog.Name = "txtLog";
             txtLog.ReadOnly = true;
             txtLog.ScrollBars = ScrollBars.Vertical;
-            txtLog.Size = new Size(891, 97);
             txtLog.TabIndex = 0;
-            // 
+            //
             // grpLog
-            // 
+            //
             grpLog.Controls.Add(txtLog);
-            grpLog.Location = new Point(14, 374);
+            grpLog.Dock = DockStyle.Fill;
             grpLog.Margin = new Padding(4, 3, 4, 3);
             grpLog.Name = "grpLog";
             grpLog.Padding = new Padding(4, 3, 4, 3);
-            grpLog.Size = new Size(905, 127);
-            grpLog.TabIndex = 5;
+            grpLog.TabIndex = 0;
             grpLog.TabStop = false;
             grpLog.Text = "Log";
-            // 
+            //
+            // splitMain
+            //
+            splitMain.Dock = DockStyle.Fill;
+            splitMain.FixedPanel = FixedPanel.Panel2;
+            splitMain.Location = new Point(0, 112);
+            splitMain.Name = "splitMain";
+            splitMain.Orientation = Orientation.Horizontal;
+            //
+            // splitMain.Panel1
+            //
+            splitMain.Panel1.Controls.Add(splitData);
+            splitMain.Panel1.Padding = new Padding(10, 0, 10, 0);
+            //
+            // splitMain.Panel2
+            //
+            splitMain.Panel2.Controls.Add(grpLog);
+            splitMain.Panel2.Padding = new Padding(10, 0, 10, 4);
+            splitMain.Size = new Size(933, 408);
+            splitMain.SplitterDistance = 272;
+            splitMain.SplitterWidth = 6;
+            splitMain.TabIndex = 1;
+            //
             // statusStrip
-            // 
+            //
             statusStrip.Items.AddRange(new ToolStripItem[] { statusLabel, statusLogFolder });
             statusStrip.Location = new Point(0, 520);
             statusStrip.Name = "statusStrip";
             statusStrip.Padding = new Padding(1, 0, 16, 0);
             statusStrip.Size = new Size(933, 22);
-            statusStrip.TabIndex = 6;
+            statusStrip.TabIndex = 2;
             statusStrip.Text = "statusStrip1";
-            // 
+            //
             // statusLabel
-            // 
+            //
             statusLabel.Name = "statusLabel";
             statusLabel.Size = new Size(39, 17);
             statusLabel.Spring = true;
@@ -412,38 +485,48 @@
             statusLogFolder.Text = "Open log folder";
             statusLogFolder.ToolTipText = "Open the folder with the application log files";
             statusLogFolder.Click += statusLogFolder_Click;
-            // 
+            //
             // timerStatus
-            // 
+            //
             timerStatus.Interval = 500;
             timerStatus.Tick += timerStatus_Tick;
-            // 
+            //
             // Form1
-            // 
+            //
             AutoScaleDimensions = new SizeF(7F, 15F);
             AutoScaleMode = AutoScaleMode.Font;
             ClientSize = new Size(933, 542);
+            // Fill first, then the edges: WinForms docks in reverse order, so the
+            // header and status bar take their space and splitMain gets the rest.
+            Controls.Add(splitMain);
+            Controls.Add(panelHeader);
             Controls.Add(statusStrip);
-            Controls.Add(grpLog);
-            Controls.Add(grpVariables);
-            Controls.Add(grpDataBlocks);
-            Controls.Add(grpStatus);
-            Controls.Add(btnNetworkConfig);
-            Controls.Add(btnStopPLC);
-            Controls.Add(btnStartPLC);
-            FormBorderStyle = FormBorderStyle.FixedSingle;
             Margin = new Padding(4, 3, 4, 3);
-            MaximizeBox = false;
+            MinimumSize = new Size(800, 520);
             Name = "Form1";
+            StartPosition = FormStartPosition.CenterScreen;
             Text = "Snap7 Soft PLC Server";
             FormClosing += Form1_FormClosing;
             Shown += Form1_Shown;
             grpStatus.ResumeLayout(false);
             grpStatus.PerformLayout();
+            flowDataBlockButtons.ResumeLayout(false);
             grpDataBlocks.ResumeLayout(false);
+            grpDataBlocks.PerformLayout();
+            flowVariableButtons.ResumeLayout(false);
             grpVariables.ResumeLayout(false);
+            grpVariables.PerformLayout();
             grpLog.ResumeLayout(false);
             grpLog.PerformLayout();
+            splitData.Panel1.ResumeLayout(false);
+            splitData.Panel2.ResumeLayout(false);
+            ((System.ComponentModel.ISupportInitialize)splitData).EndInit();
+            splitData.ResumeLayout(false);
+            splitMain.Panel1.ResumeLayout(false);
+            splitMain.Panel2.ResumeLayout(false);
+            ((System.ComponentModel.ISupportInitialize)splitMain).EndInit();
+            splitMain.ResumeLayout(false);
+            panelHeader.ResumeLayout(false);
             statusStrip.ResumeLayout(false);
             statusStrip.PerformLayout();
             ResumeLayout(false);
@@ -486,5 +569,10 @@
         private System.Windows.Forms.Button btnDbSimulation;
         private System.Windows.Forms.ColumnHeader colVarSimulation;
         private System.Windows.Forms.Button btnNetworkConfig;
+        private System.Windows.Forms.Panel panelHeader;
+        private System.Windows.Forms.SplitContainer splitMain;
+        private System.Windows.Forms.SplitContainer splitData;
+        private System.Windows.Forms.FlowLayoutPanel flowDataBlockButtons;
+        private System.Windows.Forms.FlowLayoutPanel flowVariableButtons;
     }
 }
