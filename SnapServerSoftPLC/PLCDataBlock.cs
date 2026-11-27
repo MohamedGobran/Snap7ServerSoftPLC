@@ -12,7 +12,12 @@ namespace SnapServerSoftPLC
         public int BitOffset { get; set; } = 0; // For BOOL variables: 0-7, ignored for other types
         public object Value { get; set; } = false;
         public string Comment { get; set; } = "";
-        
+
+        /// <summary>
+        /// Optional value simulation (counter, random, waveform) applied while the PLC is running
+        /// </summary>
+        public VariableSimulation Simulation { get; set; } = new VariableSimulation();
+
         /// <summary>
         /// Gets the full address string for the variable
         /// </summary>
@@ -73,6 +78,18 @@ namespace SnapServerSoftPLC
         public string Comment { get; set; } = "";
         public bool IsRegistered { get; set; } = false;
 
+        /// <summary>
+        /// Whether the simulated variables of this block are updated while the PLC is running.
+        /// Turning it off freezes them without losing their simulation settings.
+        /// </summary>
+        public bool SimulationEnabled { get; set; } = true;
+
+        /// <summary>True if at least one variable has a simulation configured.</summary>
+        public bool HasSimulatedVariables => Variables.Any(v => v.Simulation.IsActive);
+
+        /// <summary>True if this block's simulated variables are currently allowed to run.</summary>
+        public bool IsSimulating => SimulationEnabled && HasSimulatedVariables;
+
         public PLCDataBlock(int number, int size = 1024)
         {
             Number = number;
@@ -130,6 +147,23 @@ namespace SnapServerSoftPLC
                 return ReadValueFromData(variable);
             }
             return null;
+        }
+
+        /// <summary>
+        /// Sets the value of a variable of this block and writes it to the data memory
+        /// </summary>
+        public void SetVariableValue(PLCVariable variable, object value)
+        {
+            variable.Value = value;
+            WriteValueToData(variable);
+        }
+
+        /// <summary>
+        /// Reads the variable's current value from the data memory (includes client writes)
+        /// </summary>
+        public object ReadVariableValue(PLCVariable variable)
+        {
+            return ReadValueFromData(variable);
         }
 
         private void WriteValueToData(PLCVariable variable)

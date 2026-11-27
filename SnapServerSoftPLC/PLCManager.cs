@@ -12,7 +12,20 @@ namespace SnapServerSoftPLC
         private PLCDatabase database;
         private bool isRunning = false;
 
+        // Guards data blocks, variables and their memory against the simulation thread.
+        // Take it around any change to dataBlocks, a block's Variables/Data, or a variable's address.
+        private readonly object syncRoot = new object();
+        private readonly SimulationEngine simulation;
+
+        // Simulated values are saved every few seconds while running, so they survive a crash
+        // or a killed process (e.g. stopping the debugger), not only a clean shutdown.
+        private const int SimulationAutosaveMs = 5000;
+        private readonly object persistLock = new object();
+        private System.Threading.Timer? autosaveTimer;
+        private volatile string? lastPersistError;
+
         public bool IsRunning => isRunning;
+        public bool IsSimulationRunning => simulation.IsRunning;
         public IReadOnlyDictionary<int, PLCDataBlock> DataBlocks => dataBlocks.AsReadOnly();
 
         public event EventHandler<string>? StatusChanged;
@@ -24,6 +37,9 @@ namespace SnapServerSoftPLC
             server = new S7Server();
             dataBlocks = new Dictionary<int, PLCDataBlock>();
             database = new PLCDatabase();
+
+            simulation = new SimulationEngine(syncRoot, () => dataBlocks.Values, server);
+            simulation.Error += (s, message) => StatusChanged?.Invoke(this, message);
 
             // Set up server event callback
             server.SetEventsCallBack(OnServerEvent, IntPtr.Zero);
@@ -60,7 +76,15 @@ namespace SnapServerSoftPLC
                     
                     // Register all loaded data blocks with the server
                     RegisterLoadedDataBlocks();
-                    
+
+                    // Start generating simulated values (counters, random values, waveforms)
+                    simulation.Start();
+                    autosaveTimer ??= new System.Threading.Timer(AutosaveSimulatedValues, null,
+                        SimulationAutosaveMs, SimulationAutosaveMs);
+                    int simulated = simulation.CountSimulatedVariables();
+                    if (simulated > 0)
+                        StatusChanged?.Invoke(this, $"Simulation running for {simulated} variable(s)");
+
                     return true;
                 }
                 else
@@ -80,6 +104,9 @@ namespace SnapServerSoftPLC
         {
             try
             {
+                simulation.Stop();
+                StopAutosave();
+                PersistSimulatedValues(); // keep the exact values the simulation stopped at
                 int result = server.Stop();
                 isRunning = false;
                 StatusChanged?.Invoke(this, "PLC Stopped");
@@ -89,6 +116,86 @@ namespace SnapServerSoftPLC
             {
                 StatusChanged?.Invoke(this, $"Error stopping PLC: {ex.Message}");
                 return false;
+            }
+        }
+
+        private void StopAutosave()
+        {
+            System.Threading.Interlocked.Exchange(ref autosaveTimer, null)?.Dispose();
+        }
+
+        /// <summary>Autosave timer callback (thread pool). Skips a round if a save is still in progress.</summary>
+        private void AutosaveSimulatedValues(object? state)
+        {
+            if (!System.Threading.Monitor.TryEnter(persistLock))
+                return;
+
+            string? error;
+            try
+            {
+                error = PersistSimulatedValuesCore();
+            }
+            finally
+            {
+                System.Threading.Monitor.Exit(persistLock);
+            }
+
+            // Report outside persistLock: the handler marshals synchronously to the UI thread,
+            // which may itself be waiting for persistLock in StopPLC.
+            ReportPersistError(error);
+        }
+
+        /// <summary>Saves the current simulated values now, waiting for any autosave in progress.</summary>
+        public void PersistSimulatedValues()
+        {
+            string? error;
+            lock (persistLock)
+            {
+                error = PersistSimulatedValuesCore();
+            }
+            ReportPersistError(error);
+        }
+
+        /// <summary>Snapshots simulated values under the sync lock and writes them to SQLite. Raises no events.</summary>
+        private string? PersistSimulatedValuesCore()
+        {
+            try
+            {
+                var snapshot = new List<SimulatedValueSnapshot>();
+                lock (syncRoot)
+                {
+                    foreach (var block in dataBlocks.Values)
+                    {
+                        foreach (var v in block.Variables)
+                        {
+                            if (v.Simulation.IsActive)
+                                snapshot.Add(new SimulatedValueSnapshot(block.Number, v.Name, v.Value?.ToString() ?? "", v.Simulation.Phase));
+                        }
+                    }
+                }
+
+                database.SaveSimulatedValues(snapshot);
+                return null;
+            }
+            catch (Exception ex)
+            {
+                return ex.Message;
+            }
+        }
+
+        private void ReportPersistError(string? error)
+        {
+            if (error == lastPersistError) return;
+            lastPersistError = error;
+            if (error == null) return;
+
+            try
+            {
+                StatusChanged?.Invoke(this, $"Warning: Failed to save simulated values: {error}");
+            }
+            catch
+            {
+                // UI may be closing; never crash the timer thread
             }
         }
 
@@ -114,8 +221,11 @@ namespace SnapServerSoftPLC
                 if (result == 0)
                 {
                     dataBlock.IsRegistered = true;
-                    dataBlocks[number] = dataBlock;
-                    
+                    lock (syncRoot)
+                    {
+                        dataBlocks[number] = dataBlock;
+                    }
+
                     // Auto-save to database
                     try
                     {
@@ -153,9 +263,12 @@ namespace SnapServerSoftPLC
                 }
 
                 // Unregister from server
-                int result = server.UnregisterArea(S7Server.srvAreaDB, number);
-
-                dataBlocks.Remove(number);
+                int result;
+                lock (syncRoot)
+                {
+                    result = server.UnregisterArea(S7Server.srvAreaDB, number);
+                    dataBlocks.Remove(number);
+                }
                 
                 // Auto-save to database (remove from database)
                 try
@@ -202,8 +315,11 @@ namespace SnapServerSoftPLC
                     return false;
                 }
 
-                dataBlock.AddVariable(name, dataType, offset, comment, bitOffset);
-                
+                lock (syncRoot)
+                {
+                    dataBlock.AddVariable(name, dataType, offset, comment, bitOffset);
+                }
+
                 // Auto-save to database
                 try
                 {
@@ -333,8 +449,11 @@ namespace SnapServerSoftPLC
                     return false;
                 }
 
-                dataBlock.SetVariableValue(variableName, value);
-                
+                lock (syncRoot)
+                {
+                    dataBlock.SetVariableValue(variableName, value);
+                }
+
                 // Auto-save variable value to database
                 try
                 {
@@ -358,6 +477,196 @@ namespace SnapServerSoftPLC
         {
             var dataBlock = GetDataBlock(dbNumber);
             return dataBlock?.GetVariableValue(variableName);
+        }
+
+        /// <summary>
+        /// Applies the same simulation settings to one or more variables of a data block
+        /// (use SimulationMode.None to turn simulation off). Returns the number of variables updated.
+        /// </summary>
+        public int SetVariableSimulation(int dbNumber, IEnumerable<string> variableNames, VariableSimulation settings)
+        {
+            try
+            {
+                var dataBlock = GetDataBlock(dbNumber);
+                if (dataBlock == null)
+                {
+                    StatusChanged?.Invoke(this, $"Data Block DB{dbNumber} does not exist");
+                    return 0;
+                }
+
+                var updated = new List<PLCVariable>();
+                lock (syncRoot)
+                {
+                    var now = DateTime.UtcNow;
+                    foreach (var name in variableNames)
+                    {
+                        var variable = dataBlock.Variables.Find(v => v.Name == name);
+                        if (variable == null) continue;
+
+                        var sim = settings.Clone();
+                        sim.NormalizeFor(variable.DataType);
+                        sim.Reset(now);
+                        variable.Simulation = sim;
+                        updated.Add(variable);
+                    }
+                }
+
+                if (updated.Count == 0)
+                {
+                    StatusChanged?.Invoke(this, $"No matching variables found in DB{dbNumber}");
+                    return 0;
+                }
+
+                // Auto-save to database
+                try
+                {
+                    database.SaveDataBlock(dataBlock);
+                }
+                catch (Exception dbEx)
+                {
+                    StatusChanged?.Invoke(this, $"Warning: Failed to save simulation settings to database: {dbEx.Message}");
+                }
+
+                string target = updated.Count == 1 ? $"'{updated[0].Name}'" : $"{updated.Count} variables";
+                var first = updated[0];
+                if (first.Simulation.IsActive)
+                {
+                    string when = !dataBlock.SimulationEnabled ? $" (DB{dbNumber} simulation is stopped - use Start DB Sim)"
+                                : !isRunning ? " (starts when the PLC is running)"
+                                : "";
+                    StatusChanged?.Invoke(this, $"Simulation set for {target} in DB{dbNumber}: {first.Simulation.Describe(first.DataType)}{when}");
+                }
+                else
+                {
+                    StatusChanged?.Invoke(this, $"Simulation removed from {target} in DB{dbNumber}");
+                }
+
+                return updated.Count;
+            }
+            catch (Exception ex)
+            {
+                StatusChanged?.Invoke(this, $"Error setting simulation: {ex.Message}");
+                return 0;
+            }
+        }
+
+        /// <summary>
+        /// Lists the variables of a data block that have no simulation yet but can be simulated,
+        /// i.e. the ones <see cref="StartDataBlockSimulation"/> gives default settings.
+        /// </summary>
+        public IReadOnlyList<PLCVariable> GetUnsimulatedVariables(int dbNumber)
+        {
+            var dataBlock = GetDataBlock(dbNumber);
+            if (dataBlock == null) return Array.Empty<PLCVariable>();
+
+            return dataBlock.Variables
+                .Where(v => !v.Simulation.IsActive && SimulationTypes.IsSupported(v.DataType))
+                .ToList();
+        }
+
+        /// <summary>
+        /// Simulates the whole data block: variables without a simulation get the default for their
+        /// data type (<see cref="VariableSimulation.DefaultFor"/>), configured ones keep theirs, and
+        /// the block's simulation is switched on. Values continue from where they were.
+        /// </summary>
+        public bool StartDataBlockSimulation(int dbNumber)
+        {
+            try
+            {
+                var dataBlock = GetDataBlock(dbNumber);
+                if (dataBlock == null)
+                {
+                    StatusChanged?.Invoke(this, $"Data Block DB{dbNumber} does not exist");
+                    return false;
+                }
+
+                int defaulted = 0, total = 0;
+                lock (syncRoot)
+                {
+                    var now = DateTime.UtcNow;
+                    foreach (var variable in dataBlock.Variables)
+                    {
+                        if (!variable.Simulation.IsActive && SimulationTypes.IsSupported(variable.DataType))
+                        {
+                            variable.Simulation = VariableSimulation.DefaultFor(variable.DataType);
+                            defaulted++;
+                        }
+
+                        if (variable.Simulation.IsActive)
+                        {
+                            variable.Simulation.Resume(now);
+                            total++;
+                        }
+                    }
+
+                    dataBlock.SimulationEnabled = true;
+                }
+
+                if (total == 0)
+                {
+                    StatusChanged?.Invoke(this, $"DB{dbNumber} has no variables that can be simulated");
+                    return false;
+                }
+
+                try
+                {
+                    database.SaveDataBlock(dataBlock);
+                }
+                catch (Exception dbEx)
+                {
+                    StatusChanged?.Invoke(this, $"Warning: Failed to save DB{dbNumber} simulation state: {dbEx.Message}");
+                }
+
+                string defaults = defaulted > 0 ? $", {defaulted} with default settings" : "";
+                string when = isRunning ? "" : " - values change when the PLC is running";
+                StatusChanged?.Invoke(this, $"DB{dbNumber} simulation started: {total} variable(s){defaults}{when}");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                StatusChanged?.Invoke(this, $"Error starting DB{dbNumber} simulation: {ex.Message}");
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Stops simulating a data block. Values freeze where they are and the variables keep
+        /// their simulation settings, so Start resumes from the same point.
+        /// </summary>
+        public bool StopDataBlockSimulation(int dbNumber)
+        {
+            try
+            {
+                var dataBlock = GetDataBlock(dbNumber);
+                if (dataBlock == null)
+                {
+                    StatusChanged?.Invoke(this, $"Data Block DB{dbNumber} does not exist");
+                    return false;
+                }
+
+                lock (syncRoot)
+                {
+                    dataBlock.SimulationEnabled = false;
+                }
+
+                // Saves the frozen values and waveform positions together with the flag
+                try
+                {
+                    database.SaveDataBlock(dataBlock);
+                }
+                catch (Exception dbEx)
+                {
+                    StatusChanged?.Invoke(this, $"Warning: Failed to save DB{dbNumber} simulation state: {dbEx.Message}");
+                }
+
+                StatusChanged?.Invoke(this, $"DB{dbNumber} simulation stopped - values kept, settings retained");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                StatusChanged?.Invoke(this, $"Error stopping DB{dbNumber} simulation: {ex.Message}");
+                return false;
+            }
         }
 
         public ServerStatusInfo GetServerStatus()
@@ -561,23 +870,36 @@ namespace SnapServerSoftPLC
                 int oldBitOffset = variable.BitOffset;
                 object? oldValue = variable.Value;
 
-                // Update variable properties
-                variable.Name = newName;
-                variable.DataType = newDataType;
-                variable.Offset = newOffset;
-                variable.BitOffset = newDataType == "BOOL" ? newBitOffset : 0;
-                variable.Comment = newComment;
-                
-                // Reset value if data type changed, otherwise preserve current value
+                lock (syncRoot)
+                {
+                    // Update variable properties
+                    variable.Name = newName;
+                    variable.DataType = newDataType;
+                    variable.Offset = newOffset;
+                    variable.BitOffset = newDataType == "BOOL" ? newBitOffset : 0;
+                    variable.Comment = newComment;
+
+                    // Reset value if data type changed, otherwise preserve current value
+                    if (oldDataType != newDataType)
+                    {
+                        variable.Value = GetDefaultValueForDataType(newDataType);
+
+                        // Keep the simulation only if the new type supports it
+                        var sim = variable.Simulation.Clone();
+                        sim.NormalizeFor(newDataType);
+                        sim.Reset(DateTime.UtcNow);
+                        variable.Simulation = sim;
+                    }
+                    else if (oldOffset != newOffset)
+                    {
+                        // Update the value in memory at new offset
+                        dataBlock.SetVariableValue(newName, variable.Value);
+                    }
+                }
+
                 if (oldDataType != newDataType)
                 {
-                    variable.Value = GetDefaultValueForDataType(newDataType);
                     StatusChanged?.Invoke(this, $"Variable data type changed from {oldDataType} to {newDataType}, value reset to default");
-                }
-                else if (oldOffset != newOffset)
-                {
-                    // Update the value in memory at new offset
-                    dataBlock.SetVariableValue(newName, variable.Value);
                 }
 
                 // Auto-save to database
@@ -633,7 +955,10 @@ namespace SnapServerSoftPLC
                     return false;
                 }
 
-                dataBlock.Variables.Remove(variable);
+                lock (syncRoot)
+                {
+                    dataBlock.Variables.Remove(variable);
+                }
 
                 // Auto-save to database
                 try
@@ -692,33 +1017,38 @@ namespace SnapServerSoftPLC
                 {
                     // Need to re-register with server if running
                     bool wasRegistered = dataBlock.IsRegistered;
-                    
-                    if (wasRegistered && isRunning)
+                    int result = 0;
+
+                    // The simulation must not write while the memory is being swapped
+                    lock (syncRoot)
                     {
-                        // Unregister old
-                        server.UnregisterArea(S7Server.srvAreaDB, dbNumber);
+                        if (wasRegistered && isRunning)
+                        {
+                            // Unregister old
+                            server.UnregisterArea(S7Server.srvAreaDB, dbNumber);
+                        }
+
+                        // Update size and data array
+                        dataBlock.Size = newSize;
+                        byte[] oldData = dataBlock.Data;
+                        dataBlock.Data = new byte[newSize];
+
+                        // Copy existing data
+                        int copyLength = Math.Min(oldData.Length, newSize);
+                        Array.Copy(oldData, dataBlock.Data, copyLength);
+
+                        // Re-register if it was registered
+                        if (wasRegistered && isRunning)
+                        {
+                            byte[] dataArray = dataBlock.Data;
+                            result = server.RegisterArea(S7Server.srvAreaDB, dbNumber, ref dataArray, dataBlock.Data.Length);
+                            dataBlock.IsRegistered = (result == 0);
+                        }
                     }
 
-                    // Update size and data array
-                    dataBlock.Size = newSize;
-                    byte[] oldData = dataBlock.Data;
-                    dataBlock.Data = new byte[newSize];
-                    
-                    // Copy existing data
-                    int copyLength = Math.Min(oldData.Length, newSize);
-                    Array.Copy(oldData, dataBlock.Data, copyLength);
-
-                    // Re-register if it was registered
-                    if (wasRegistered && isRunning)
+                    if (result != 0)
                     {
-                        byte[] dataArray = dataBlock.Data;
-                        int result = server.RegisterArea(S7Server.srvAreaDB, dbNumber, ref dataArray, dataBlock.Data.Length);
-                        dataBlock.IsRegistered = (result == 0);
-                        
-                        if (result != 0)
-                        {
-                            StatusChanged?.Invoke(this, $"Warning: Failed to re-register DB{dbNumber} after resize: {server.ErrorText(result)}");
-                        }
+                        StatusChanged?.Invoke(this, $"Warning: Failed to re-register DB{dbNumber} after resize: {server.ErrorText(result)}");
                     }
                 }
 
@@ -778,14 +1108,21 @@ namespace SnapServerSoftPLC
                         Name = sourceVar.Name,
                         DataType = sourceVar.DataType,
                         Offset = sourceVar.Offset,
+                        BitOffset = sourceVar.BitOffset,
                         Value = sourceVar.Value,
-                        Comment = sourceVar.Comment
+                        Comment = sourceVar.Comment,
+                        Simulation = sourceVar.Simulation.Clone()
                     };
+                    targetVar.Simulation.Resume(DateTime.UtcNow);
                     targetBlock.Variables.Add(targetVar);
                 }
+                targetBlock.SimulationEnabled = sourceBlock.SimulationEnabled;
 
                 // Add to collection
-                dataBlocks[targetDbNumber] = targetBlock;
+                lock (syncRoot)
+                {
+                    dataBlocks[targetDbNumber] = targetBlock;
+                }
 
                 // Register with server if running
                 if (isRunning)
@@ -883,6 +1220,8 @@ namespace SnapServerSoftPLC
         {
             if (isRunning)
                 StopPLC();
+            simulation.Dispose();
+            StopAutosave();
 
             // Save configuration before disposing
             SaveConfiguration();

@@ -230,6 +230,71 @@ The Snap7 Soft PLC Server is a Windows desktop application that emulates a Sieme
    - String: Enter text
 4. **Click "OK"** to update
 
+### Simulating Variable Values
+
+Any BOOL, BYTE, WORD, DWORD, INT, DINT or REAL variable can generate its own value so that
+clients read live-looking process data (counters, sensor readings, waveforms) without a real
+process behind it.
+
+1. **Select one or more variables** in the list (Ctrl/Shift-click; all must share the same data type)
+2. **Click "Simulation..."**
+3. **Pick a simulation mode** and its parameters:
+
+| Mode | What it does | Parameters |
+|------|--------------|------------|
+| **None** | Static value (default) | – |
+| **Counter** | Adds *Step* every interval, wraps from *Maximum* back to *Minimum* (or the other way for a negative step) | Min, Max, Step, Interval |
+| **Random** | New random value between *Minimum* and *Maximum* every interval | Min, Max, Interval |
+| **Random walk** | Drifts by at most ±*Max change* every interval, staying in range – looks like a real temperature, level or pressure sensor | Min, Max, Max change, Interval |
+| **Sine wave** | Smooth wave between *Minimum* and *Maximum* | Min, Max, Period, Sample interval |
+| **Triangle wave** | Ramps Min → Max → Min over one period | Min, Max, Period, Sample interval |
+| **Sawtooth (ramp)** | Ramps Min → Max over one period, then jumps back to Min | Min, Max, Period, Sample interval |
+| **Square wave** | *Maximum* for half the period, *Minimum* for the other half | Min, Max, Period, Sample interval |
+
+For **BOOL** variables the modes are *Toggle* (flip every interval), *Random* (random on/off) and
+*Square wave* (on for half the period).
+
+4. **Click "OK"** – the *Simulation* column shows the active setting
+
+#### Simulating a whole data block
+
+To simulate every variable of a data block without selecting them:
+
+1. **Select the data block** in the Data Blocks list
+2. **Click "Start DB Sim"**
+   - Variables that already have a simulation keep it
+   - Variables without one get a default for their type (you are shown the list first):
+
+| Type | Default |
+|------|---------|
+| BOOL | Toggle every 1000 ms |
+| BYTE, WORD, DWORD, INT, DINT | Counter 0..100, step 1, every 1000 ms |
+| REAL | Random walk 0..100, ±1, every 500 ms |
+
+3. **Click "Stop DB Sim"** to freeze the block. Values stay where they are and the settings are
+   kept, so **Start DB Sim** continues from the same point.
+
+The Data Blocks list shows `Sim: ON` / `Sim: OFF` for blocks with simulated variables, and the
+*Simulation* column marks variables of a stopped block with *(DB sim stopped)*.
+
+#### Values are kept between restarts
+
+The last simulated values are saved to the database every 5 seconds while the PLC runs, when
+the PLC or a DB simulation is stopped, and when the application closes. On the next start the
+values are restored and the simulation continues from them: counters keep counting, random
+walks keep drifting from where they were, and waveforms resume at the same point of their
+cycle. At most the last 5 seconds are lost if the application is killed or crashes.
+
+**Notes**
+- Values are generated **only while the PLC is running** and are written straight into the data
+  block memory, so every S7 client sees them. The *Value* column updates live.
+- Counter and random walk continue from the value currently in the data block, so a client can
+  reset a counter by writing to it.
+- Generated values are clamped to the data type's range (e.g. 0–255 for BYTE).
+- The smallest update interval is 50 ms.
+- To stop simulating a variable, open **Simulation...** again and choose **None**.
+- Simulation settings are saved with the variable and survive restarts and **Copy DB**.
+
 ### Variable Validation
 - ✅ **Name uniqueness** - No duplicate names in same data block
 - ✅ **Address validation** - No overlapping memory regions
@@ -296,7 +361,8 @@ client.connect('192.168.1.100', 0, 1)
 ### What Gets Saved
 - ✅ **Server settings** (port, auto-start)
 - ✅ **Data blocks** (number, name, size, comment)
-- ✅ **Variables** (name, type, offset, current values)
+- ✅ **Variables** (name, type, offset, current values, simulation settings)
+- ✅ **Simulation state** (last simulated values, waveform position, DB simulation on/off)
 - ✅ **Timestamps** (creation and modification dates)
 
 ### Manual Database Access

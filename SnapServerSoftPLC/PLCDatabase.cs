@@ -43,7 +43,8 @@ namespace SnapServerSoftPLC
                     Comment TEXT,
                     IsRegistered BOOLEAN NOT NULL DEFAULT 0,
                     CreatedDate DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    LastModified DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    LastModified DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    SimEnabled BOOLEAN NOT NULL DEFAULT 1
                 );";
 
             // Create Variables table
@@ -59,6 +60,13 @@ namespace SnapServerSoftPLC
                     Comment TEXT,
                     CreatedDate DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     LastModified DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    SimMode TEXT NOT NULL DEFAULT 'None',
+                    SimMin REAL NOT NULL DEFAULT 0,
+                    SimMax REAL NOT NULL DEFAULT 100,
+                    SimStep REAL NOT NULL DEFAULT 1,
+                    SimIntervalMs INTEGER NOT NULL DEFAULT 1000,
+                    SimPeriodSec REAL NOT NULL DEFAULT 10,
+                    SimPhase REAL NOT NULL DEFAULT 0,
                     FOREIGN KEY (DBNumber) REFERENCES DataBlocks (Number) ON DELETE CASCADE,
                     UNIQUE(DBNumber, Name)
                 );";
@@ -176,6 +184,39 @@ namespace SnapServerSoftPLC
                     }
                 }
             }
+
+            // Simulation columns (added for counter/random/waveform variables)
+            EnsureColumn(connection, "Variables", "SimMode", "TEXT NOT NULL DEFAULT 'None'");
+            EnsureColumn(connection, "Variables", "SimMin", "REAL NOT NULL DEFAULT 0");
+            EnsureColumn(connection, "Variables", "SimMax", "REAL NOT NULL DEFAULT 100");
+            EnsureColumn(connection, "Variables", "SimStep", "REAL NOT NULL DEFAULT 1");
+            EnsureColumn(connection, "Variables", "SimIntervalMs", "INTEGER NOT NULL DEFAULT 1000");
+            EnsureColumn(connection, "Variables", "SimPeriodSec", "REAL NOT NULL DEFAULT 10");
+            EnsureColumn(connection, "Variables", "SimPhase", "REAL NOT NULL DEFAULT 0");
+            EnsureColumn(connection, "DataBlocks", "SimEnabled", "BOOLEAN NOT NULL DEFAULT 1");
+        }
+
+        private static void EnsureColumn(SqliteConnection connection, string table, string column, string definition)
+        {
+            using var check = new SqliteCommand(
+                $"SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = @column", connection);
+            check.Parameters.AddWithValue("@column", column);
+            if (Convert.ToInt32(check.ExecuteScalar()) > 0)
+                return;
+
+            try
+            {
+                using var alter = new SqliteCommand($"ALTER TABLE {table} ADD COLUMN {column} {definition}", connection);
+                alter.ExecuteNonQuery();
+                System.Diagnostics.Debug.WriteLine($"Added {column} column to {table} table");
+            }
+            catch (SqliteException ex)
+            {
+                if (!ex.Message.Contains("duplicate column name"))
+                {
+                    System.Diagnostics.Debug.WriteLine($"{column} migration warning: {ex.Message}");
+                }
+            }
         }
 
         // Server Configuration Methods
@@ -225,14 +266,15 @@ namespace SnapServerSoftPLC
             {
                 // Insert or update DataBlock
                 using var command = new SqliteCommand(@"
-                    INSERT OR REPLACE INTO DataBlocks (Number, Name, Size, Comment, IsRegistered, LastModified)
-                    VALUES (@number, @name, @size, @comment, @isRegistered, CURRENT_TIMESTAMP)", connection, transaction);
+                    INSERT OR REPLACE INTO DataBlocks (Number, Name, Size, Comment, IsRegistered, SimEnabled, LastModified)
+                    VALUES (@number, @name, @size, @comment, @isRegistered, @simEnabled, CURRENT_TIMESTAMP)", connection, transaction);
 
                 command.Parameters.AddWithValue("@number", dataBlock.Number);
                 command.Parameters.AddWithValue("@name", dataBlock.Name);
                 command.Parameters.AddWithValue("@size", dataBlock.Size);
                 command.Parameters.AddWithValue("@comment", dataBlock.Comment ?? "");
                 command.Parameters.AddWithValue("@isRegistered", dataBlock.IsRegistered);
+                command.Parameters.AddWithValue("@simEnabled", dataBlock.SimulationEnabled);
                 command.ExecuteNonQuery();
 
                 // Delete existing variables for this DB
@@ -259,9 +301,13 @@ namespace SnapServerSoftPLC
         private void SaveVariable(int dbNumber, PLCVariable variable, SqliteConnection connection, SqliteTransaction transaction)
         {
             using var command = new SqliteCommand(@"
-                INSERT INTO Variables (DBNumber, Name, DataType, Offset, BitOffset, Value, Comment, LastModified)
-                VALUES (@dbNumber, @name, @dataType, @offset, @bitOffset, @value, @comment, CURRENT_TIMESTAMP)", 
+                INSERT INTO Variables (DBNumber, Name, DataType, Offset, BitOffset, Value, Comment, LastModified,
+                                       SimMode, SimMin, SimMax, SimStep, SimIntervalMs, SimPeriodSec, SimPhase)
+                VALUES (@dbNumber, @name, @dataType, @offset, @bitOffset, @value, @comment, CURRENT_TIMESTAMP,
+                        @simMode, @simMin, @simMax, @simStep, @simIntervalMs, @simPeriodSec, @simPhase)",
                 connection, transaction);
+
+            var sim = variable.Simulation ?? new VariableSimulation();
 
             command.Parameters.AddWithValue("@dbNumber", dbNumber);
             command.Parameters.AddWithValue("@name", variable.Name);
@@ -270,6 +316,13 @@ namespace SnapServerSoftPLC
             command.Parameters.AddWithValue("@bitOffset", variable.BitOffset);
             command.Parameters.AddWithValue("@value", variable.Value?.ToString() ?? "");
             command.Parameters.AddWithValue("@comment", variable.Comment ?? "");
+            command.Parameters.AddWithValue("@simMode", sim.Mode.ToString());
+            command.Parameters.AddWithValue("@simMin", sim.Min);
+            command.Parameters.AddWithValue("@simMax", sim.Max);
+            command.Parameters.AddWithValue("@simStep", sim.Step);
+            command.Parameters.AddWithValue("@simIntervalMs", sim.IntervalMs);
+            command.Parameters.AddWithValue("@simPeriodSec", sim.PeriodSec);
+            command.Parameters.AddWithValue("@simPhase", sim.Phase);
             command.ExecuteNonQuery();
         }
 
@@ -287,10 +340,11 @@ namespace SnapServerSoftPLC
             using var connection = GetConnection();
 
             // Load DataBlocks
-            using var command = new SqliteCommand("SELECT * FROM DataBlocks ORDER BY Number", connection);
+            using var command = new SqliteCommand(
+                "SELECT Number, Name, Size, Comment, IsRegistered, SimEnabled FROM DataBlocks ORDER BY Number", connection);
             using var reader = command.ExecuteReader();
 
-            var dbInfo = new List<(int number, string name, int size, string comment, bool isRegistered)>();
+            var dbInfo = new List<(int number, string name, int size, string comment, bool isRegistered, bool simEnabled)>();
             while (reader.Read())
             {
                 dbInfo.Add((
@@ -298,24 +352,30 @@ namespace SnapServerSoftPLC
                     reader.GetString(1), // Name
                     reader.GetInt32(2), // Size
                     reader.IsDBNull(3) ? "" : reader.GetString(3), // Comment
-                    reader.GetBoolean(4) // IsRegistered
+                    reader.GetBoolean(4), // IsRegistered
+                    reader.IsDBNull(5) || reader.GetBoolean(5) // SimEnabled
                 ));
             }
             reader.Close();
 
             // Load variables for each DataBlock
-            foreach (var (number, name, size, comment, isRegistered) in dbInfo)
+            foreach (var (number, name, size, comment, isRegistered, simEnabled) in dbInfo)
             {
                 var dataBlock = new PLCDataBlock(number, size)
                 {
                     Name = name,
                     Comment = comment,
-                    IsRegistered = false // Will be set to true when registered with server
+                    IsRegistered = false, // Will be set to true when registered with server
+                    SimulationEnabled = simEnabled
                 };
 
                 // Load variables (order by offset, then bit offset for proper addressing display)
-                using var varCommand = new SqliteCommand(
-                    "SELECT * FROM Variables WHERE DBNumber = @dbNumber ORDER BY Offset, BitOffset", connection);
+                // Explicit column list: migrated databases append new columns in a different
+                // physical order than freshly created ones, so positional SELECT * is unsafe.
+                using var varCommand = new SqliteCommand(@"
+                    SELECT Name, DataType, Offset, BitOffset, Value, Comment,
+                           SimMode, SimMin, SimMax, SimStep, SimIntervalMs, SimPeriodSec, SimPhase
+                    FROM Variables WHERE DBNumber = @dbNumber ORDER BY Offset, BitOffset", connection);
                 varCommand.Parameters.AddWithValue("@dbNumber", number);
                 using var varReader = varCommand.ExecuteReader();
 
@@ -323,17 +383,31 @@ namespace SnapServerSoftPLC
                 {
                     var variable = new PLCVariable
                     {
-                        Name = varReader.GetString(2), // Name (column index 2)
-                        DataType = varReader.GetString(3), // DataType (column index 3)
-                        Offset = varReader.GetInt32(4), // Offset (column index 4)
-                        BitOffset = varReader.IsDBNull(5) ? 0 : varReader.GetInt32(5), // BitOffset (column index 5)
-                        Comment = varReader.IsDBNull(7) ? "" : varReader.GetString(7) // Comment (column index 7, shifted due to BitOffset)
+                        Name = varReader.GetString(0),
+                        DataType = varReader.GetString(1),
+                        Offset = varReader.GetInt32(2),
+                        BitOffset = varReader.IsDBNull(3) ? 0 : varReader.GetInt32(3),
+                        Comment = varReader.IsDBNull(5) ? "" : varReader.GetString(5)
                     };
 
                     // Parse and set value based on data type
-                    var valueStr = varReader.IsDBNull(6) ? "" : varReader.GetString(6); // Value (column index 6, shifted due to BitOffset)
+                    var valueStr = varReader.IsDBNull(4) ? "" : varReader.GetString(4);
                     variable.Value = ParseValueFromString(variable.DataType, valueStr);
-                    
+
+                    var sim = new VariableSimulation
+                    {
+                        Mode = !varReader.IsDBNull(6) && Enum.TryParse(varReader.GetString(6), out SimulationMode mode)
+                            ? mode : SimulationMode.None,
+                        Min = varReader.IsDBNull(7) ? 0 : varReader.GetDouble(7),
+                        Max = varReader.IsDBNull(8) ? 100 : varReader.GetDouble(8),
+                        Step = varReader.IsDBNull(9) ? 1 : varReader.GetDouble(9),
+                        IntervalMs = varReader.IsDBNull(10) ? 1000 : varReader.GetInt32(10),
+                        PeriodSec = varReader.IsDBNull(11) ? 10 : varReader.GetDouble(11),
+                        Phase = varReader.IsDBNull(12) ? 0 : varReader.GetDouble(12)
+                    };
+                    sim.NormalizeFor(variable.DataType);
+                    variable.Simulation = sim;
+
                     dataBlock.Variables.Add(variable);
                 }
                 varReader.Close();
@@ -400,9 +474,44 @@ namespace SnapServerSoftPLC
             command.ExecuteNonQuery();
         }
 
+        /// <summary>
+        /// Saves the current values (and waveform positions) of simulated variables in one transaction.
+        /// Safe to call from a background thread: it uses its own connection, never the shared one.
+        /// </summary>
+        public void SaveSimulatedValues(IReadOnlyCollection<SimulatedValueSnapshot> values)
+        {
+            if (values.Count == 0) return;
+
+            using var conn = new SqliteConnection(connectionString);
+            conn.Open();
+            using var transaction = conn.BeginTransaction();
+
+            using var command = new SqliteCommand(@"
+                UPDATE Variables SET Value = @value, SimPhase = @phase
+                WHERE DBNumber = @dbNumber AND Name = @name", conn, transaction);
+            var pValue = command.Parameters.Add("@value", SqliteType.Text);
+            var pPhase = command.Parameters.Add("@phase", SqliteType.Real);
+            var pDb = command.Parameters.Add("@dbNumber", SqliteType.Integer);
+            var pName = command.Parameters.Add("@name", SqliteType.Text);
+
+            foreach (var v in values)
+            {
+                pValue.Value = v.Value;
+                pPhase.Value = v.Phase;
+                pDb.Value = v.DbNumber;
+                pName.Value = v.Name;
+                command.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+        }
+
         public void Dispose()
         {
             connection?.Dispose();
         }
     }
+
+    /// <summary>A simulated variable's value at one moment, for periodic saving.</summary>
+    public readonly record struct SimulatedValueSnapshot(int DbNumber, string Name, string Value, double Phase);
 }

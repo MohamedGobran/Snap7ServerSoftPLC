@@ -107,6 +107,7 @@ namespace SnapServerSoftPLC
         private void lstDataBlocks_SelectedIndexChanged(object sender, EventArgs e)
         {
             RefreshVariablesList();
+            UpdateDbSimulationButton();
         }
 
         private void btnAddVariable_Click(object sender, EventArgs e)
@@ -243,18 +244,89 @@ namespace SnapServerSoftPLC
 
         private void RefreshDataBlocksList()
         {
+            // Keep the selected data block selected across the refresh
+            bool hadSelection = TryGetSelectedDbNumber(out int selectedDb);
+
             lstDataBlocks.Items.Clear();
             foreach (var dataBlock in plcManager.DataBlocks.Values)
             {
                 string status = dataBlock.IsRegistered ? "✓" : "✗";
-                lstDataBlocks.Items.Add($"DB{dataBlock.Number} - {dataBlock.Name} [{dataBlock.Size} bytes] {status}");
+                string sim = dataBlock.HasSimulatedVariables
+                    ? (dataBlock.SimulationEnabled ? "  Sim: ON" : "  Sim: OFF")
+                    : "";
+                int index = lstDataBlocks.Items.Add($"DB{dataBlock.Number} - {dataBlock.Name} [{dataBlock.Size} bytes] {status}{sim}");
+
+                if (hadSelection && dataBlock.Number == selectedDb)
+                {
+                    lstDataBlocks.SelectedIndex = index;
+                }
             }
+
+            UpdateDbSimulationButton();
+        }
+
+        private bool TryGetSelectedDbNumber(out int dbNumber)
+        {
+            dbNumber = 0;
+            string selectedText = lstDataBlocks.SelectedItem?.ToString() ?? "";
+            return selectedText.StartsWith("DB") &&
+                   int.TryParse(selectedText.Split(' ')[0].Substring(2), out dbNumber);
+        }
+
+        private void UpdateDbSimulationButton()
+        {
+            var dataBlock = TryGetSelectedDbNumber(out int dbNumber) ? plcManager.GetDataBlock(dbNumber) : null;
+            btnDbSimulation.Enabled = dataBlock != null;
+            btnDbSimulation.Text = dataBlock?.IsSimulating == true ? "Stop DB Sim" : "Start DB Sim";
+        }
+
+        private void btnDbSimulation_Click(object sender, EventArgs e)
+        {
+            if (!TryGetSelectedDbNumber(out int dbNumber) || plcManager.GetDataBlock(dbNumber) is not PLCDataBlock dataBlock)
+            {
+                MessageBox.Show("Please select a data block first.", "No Data Block Selected",
+                              MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (dataBlock.IsSimulating)
+            {
+                plcManager.StopDataBlockSimulation(dbNumber);
+            }
+            else
+            {
+                var unsimulated = plcManager.GetUnsimulatedVariables(dbNumber);
+                if (unsimulated.Count > 0)
+                {
+                    var defaults = unsimulated
+                        .GroupBy(v => v.DataType)
+                        .Select(g => $"  • {g.Count()} × {g.Key}: {VariableSimulation.DefaultFor(g.Key).Describe(g.Key)}");
+
+                    string message =
+                        $"Start simulation for all variables in DB{dbNumber}?\n\n" +
+                        $"{unsimulated.Count} variable(s) have no simulation yet and will get these defaults:\n" +
+                        string.Join("\n", defaults) + "\n\n" +
+                        "Variables that already have a simulation keep their settings. " +
+                        "You can fine-tune any variable afterwards with Simulation...";
+
+                    if (MessageBox.Show(message, "Start DB Simulation",
+                                        MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                    {
+                        return;
+                    }
+                }
+
+                plcManager.StartDataBlockSimulation(dbNumber);
+            }
+
+            RefreshDataBlocksList(); // also refreshes the variables list via the re-selection
         }
 
         private void RefreshVariablesList()
         {
             lstVariables.Items.Clear();
-            
+            UpdateDbSimulationButton(); // a variable edit/delete can change whether the DB is simulating
+
             if (lstDataBlocks.SelectedItem != null)
             {
                 string selectedText = lstDataBlocks.SelectedItem.ToString() ?? "";
@@ -268,11 +340,17 @@ namespace SnapServerSoftPLC
                         {
                             foreach (var variable in dataBlock.Variables)
                             {
-                                var item = new ListViewItem(variable.Name);
+                                var item = new ListViewItem(variable.Name) { Tag = variable };
                                 item.SubItems.Add(variable.DataType);
                                 item.SubItems.Add(variable.FullAddress); // Shows bit addressing for BOOL variables
                                 item.SubItems.Add(variable.Value?.ToString() ?? "");
                                 item.SubItems.Add(variable.Comment);
+                                string sim = variable.Simulation.Describe(variable.DataType);
+                                if (sim.Length > 0 && !dataBlock.SimulationEnabled)
+                                {
+                                    sim += " (DB sim stopped)";
+                                }
+                                item.SubItems.Add(sim);
                                 lstVariables.Items.Add(item);
                             }
                         }
@@ -314,6 +392,79 @@ namespace SnapServerSoftPLC
             else
             {
                 lblClients.ForeColor = System.Drawing.Color.Black;
+            }
+
+            if (plcManager.IsSimulationRunning)
+            {
+                RefreshVariableValues();
+            }
+        }
+
+        /// <summary>
+        /// Updates only the Value column in place, so simulated values tick live
+        /// without losing the selection or flickering the list.
+        /// </summary>
+        private void RefreshVariableValues()
+        {
+            foreach (ListViewItem item in lstVariables.Items)
+            {
+                if (item.Tag is PLCVariable variable && item.SubItems.Count > 3)
+                {
+                    string text = variable.Value?.ToString() ?? "";
+                    if (item.SubItems[3].Text != text)
+                    {
+                        item.SubItems[3].Text = text;
+                    }
+                }
+            }
+        }
+
+        private void btnSimulation_Click(object sender, EventArgs e)
+        {
+            if (lstVariables.SelectedItems.Count == 0 || lstDataBlocks.SelectedItem == null)
+            {
+                MessageBox.Show("Please select one or more variables to simulate.", "No Variable Selected",
+                              MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (!TryGetSelectedDbNumber(out int dbNumber))
+            {
+                return;
+            }
+
+            var variables = lstVariables.SelectedItems.Cast<ListViewItem>()
+                .Select(item => item.Tag as PLCVariable)
+                .OfType<PLCVariable>()
+                .ToList();
+            if (variables.Count == 0)
+            {
+                return;
+            }
+
+            if (variables.Select(v => v.DataType).Distinct().Count() > 1)
+            {
+                MessageBox.Show("All selected variables must have the same data type to share a simulation.",
+                              "Mixed Data Types", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (!SimulationTypes.IsSupported(variables[0].DataType))
+            {
+                MessageBox.Show($"{variables[0].DataType} variables cannot be simulated.",
+                              "Not Supported", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            using (var dialog = new SimulationConfigDialog(variables, dbNumber))
+            {
+                if (dialog.ShowDialog() == DialogResult.OK)
+                {
+                    if (plcManager.SetVariableSimulation(dbNumber, variables.Select(v => v.Name), dialog.Result) > 0)
+                    {
+                        RefreshDataBlocksList(); // updates the DB's Sim tag and the variables list
+                    }
+                }
             }
         }
 

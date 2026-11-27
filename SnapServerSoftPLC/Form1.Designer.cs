@@ -37,6 +37,8 @@
             btnCopyDataBlock = new Button();
             btnEditVariable = new Button();
             btnDeleteVariable = new Button();
+            btnSimulation = new Button();
+            btnDbSimulation = new Button();
             grpStatus = new GroupBox();
             lblClients = new Label();
             lblServerStatus = new Label();
@@ -54,6 +56,7 @@
             colVarOffset = new ColumnHeader();
             colVarValue = new ColumnHeader();
             colVarComment = new ColumnHeader();
+            colVarSimulation = new ColumnHeader();
             txtLog = new TextBox();
             grpLog = new GroupBox();
             statusStrip = new StatusStrip();
@@ -159,7 +162,30 @@
             btnDeleteVariable.Text = "Delete Variable";
             btnDeleteVariable.UseVisualStyleBackColor = true;
             btnDeleteVariable.Click += btnDeleteVariable_Click;
-            // 
+            //
+            // btnSimulation
+            //
+            btnSimulation.Location = new Point(7, 217);
+            btnSimulation.Margin = new Padding(4, 3, 4, 3);
+            btnSimulation.Name = "btnSimulation";
+            btnSimulation.Size = new Size(99, 27);
+            btnSimulation.TabIndex = 5;
+            btnSimulation.Text = "Simulation...";
+            btnSimulation.UseVisualStyleBackColor = true;
+            btnSimulation.Click += btnSimulation_Click;
+            //
+            // btnDbSimulation
+            //
+            btnDbSimulation.Enabled = false;
+            btnDbSimulation.Location = new Point(102, 217);
+            btnDbSimulation.Margin = new Padding(4, 3, 4, 3);
+            btnDbSimulation.Name = "btnDbSimulation";
+            btnDbSimulation.Size = new Size(120, 27);
+            btnDbSimulation.TabIndex = 5;
+            btnDbSimulation.Text = "Start DB Sim";
+            btnDbSimulation.UseVisualStyleBackColor = true;
+            btnDbSimulation.Click += btnDbSimulation_Click;
+            //
             // grpStatus
             // 
             grpStatus.Controls.Add(lblClients);
@@ -196,6 +222,7 @@
             // 
             // grpDataBlocks
             // 
+            grpDataBlocks.Controls.Add(btnDbSimulation);
             grpDataBlocks.Controls.Add(btnCopyDataBlock);
             grpDataBlocks.Controls.Add(btnEditDataBlock);
             grpDataBlocks.Controls.Add(btnRemoveDataBlock);
@@ -244,6 +271,7 @@
             // 
             // grpVariables
             // 
+            grpVariables.Controls.Add(btnSimulation);
             grpVariables.Controls.Add(btnDeleteVariable);
             grpVariables.Controls.Add(btnEditVariable);
             grpVariables.Controls.Add(btnUpdateValue);
@@ -294,7 +322,7 @@
             // 
             // lstVariables
             // 
-            lstVariables.Columns.AddRange(new ColumnHeader[] { colVarName, colVarType, colVarOffset, colVarValue, colVarComment });
+            lstVariables.Columns.AddRange(new ColumnHeader[] { colVarName, colVarType, colVarOffset, colVarValue, colVarComment, colVarSimulation });
             lstVariables.FullRowSelect = true;
             lstVariables.GridLines = true;
             lstVariables.Location = new Point(7, 22);
@@ -327,7 +355,12 @@
             // colVarComment
             // 
             colVarComment.Text = "Comment";
-            colVarComment.Width = 200;
+            colVarComment.Width = 120;
+            //
+            // colVarSimulation
+            //
+            colVarSimulation.Text = "Simulation";
+            colVarSimulation.Width = 160;
             // 
             // txtLog
             // 
@@ -370,7 +403,7 @@
             // 
             // timerStatus
             // 
-            timerStatus.Interval = 1000;
+            timerStatus.Interval = 500;
             timerStatus.Tick += timerStatus_Tick;
             // 
             // Form1
@@ -435,6 +468,9 @@
         private System.Windows.Forms.Button btnCopyDataBlock;
         private System.Windows.Forms.Button btnEditVariable;
         private System.Windows.Forms.Button btnDeleteVariable;
+        private System.Windows.Forms.Button btnSimulation;
+        private System.Windows.Forms.Button btnDbSimulation;
+        private System.Windows.Forms.ColumnHeader colVarSimulation;
         private System.Windows.Forms.Button btnNetworkConfig;
     }
 }
