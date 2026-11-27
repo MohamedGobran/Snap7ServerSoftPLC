@@ -61,6 +61,7 @@
             grpLog = new GroupBox();
             statusStrip = new StatusStrip();
             statusLabel = new ToolStripStatusLabel();
+            statusLogFolder = new ToolStripStatusLabel();
             timerStatus = new System.Windows.Forms.Timer(components);
             grpStatus.SuspendLayout();
             grpDataBlocks.SuspendLayout();
@@ -387,7 +388,7 @@
             // 
             // statusStrip
             // 
-            statusStrip.Items.AddRange(new ToolStripItem[] { statusLabel });
+            statusStrip.Items.AddRange(new ToolStripItem[] { statusLabel, statusLogFolder });
             statusStrip.Location = new Point(0, 520);
             statusStrip.Name = "statusStrip";
             statusStrip.Padding = new Padding(1, 0, 16, 0);
@@ -399,7 +400,18 @@
             // 
             statusLabel.Name = "statusLabel";
             statusLabel.Size = new Size(39, 17);
+            statusLabel.Spring = true;
             statusLabel.Text = "Ready";
+            statusLabel.TextAlign = ContentAlignment.MiddleLeft;
+            //
+            // statusLogFolder
+            //
+            statusLogFolder.IsLink = true;
+            statusLogFolder.Name = "statusLogFolder";
+            statusLogFolder.Size = new Size(95, 17);
+            statusLogFolder.Text = "Open log folder";
+            statusLogFolder.ToolTipText = "Open the folder with the application log files";
+            statusLogFolder.Click += statusLogFolder_Click;
             // 
             // timerStatus
             // 
@@ -425,6 +437,7 @@
             Name = "Form1";
             Text = "Snap7 Soft PLC Server";
             FormClosing += Form1_FormClosing;
+            Shown += Form1_Shown;
             grpStatus.ResumeLayout(false);
             grpStatus.PerformLayout();
             grpDataBlocks.ResumeLayout(false);
@@ -463,6 +476,7 @@
         private System.Windows.Forms.GroupBox grpLog;
         private System.Windows.Forms.StatusStrip statusStrip;
         private System.Windows.Forms.ToolStripStatusLabel statusLabel;
+        private System.Windows.Forms.ToolStripStatusLabel statusLogFolder;
         private System.Windows.Forms.Timer timerStatus;
         private System.Windows.Forms.Button btnEditDataBlock;
         private System.Windows.Forms.Button btnCopyDataBlock;

@@ -1,0 +1,48 @@
+# Feature Tracking
+
+Single source of truth for every feature's status. Process: [README.md](README.md). Update this file at every status change.
+
+_Last updated: 2026-11-27_
+
+## Active features
+
+| ID | Feature | Status | Study | Plan | Spec | PRD | Tasks | Next step |
+|----|---------|--------|:-----:|:----:|:----:|:---:|:-----:|-----------|
+| F000 | Value simulation and value retention *(built before this process)* | Committed (`9cc6a3a`), owner check open | — | — | — | — | — | Covered by F001 owner checklist item 1 |
+| [F001](F001-stability-logging/) | Stability, crash fixes and logging | **Verifying** (committed) | [✓](F001-stability-logging/study.md) | [✓](F001-stability-logging/plan.md) | [✓](F001-stability-logging/spec.md) | [✓](F001-stability-logging/prd.md) | [✓](F001-stability-logging/tasks.md) | Owner checklist in tasks.md; then Gate C |
+| [F002](F002-wpf-redesign/) | WPF redesign (programme) | **Approved** — roadmap active | [✓](F002-wpf-redesign/study.md) | [✓](F002-wpf-redesign/plan.md) | n/a | n/a | n/a | F003 study after F001 is done |
+
+## Roadmap (approved with F002 on 2026-11-27)
+
+| ID | Feature | Depends on | Size | Status |
+|----|---------|------------|------|--------|
+| F003 | Core library extraction + tests (no CI, F002 D5) | F001 | M | Proposed |
+| F004 | WPF shell (host, DI, MVVM, built-in Fluent theme, navigation, settings, data next to the exe, single instance) | F003 | M | Proposed |
+| F005 | Server control and status | F004 | S | Proposed |
+| F006 | Data block and variable editor | F004 | L | Proposed |
+| F007 | Live values and simulation | F006 | M | Proposed |
+| F008 | Diagnostics and log viewer | F004 | S | Proposed |
+| F009 | Import / export *(optional)* | F006 | S | Proposed |
+| F010 | Packaging and release | F005–F008 | S–M | Proposed |
+| F011 | Parity review (both apps kept, F002 D6) | F010 | S | Proposed |
+
+## Approval log
+
+| Date | Feature | Gate | Decision | By | Notes |
+|------|---------|------|----------|----|-------|
+| 2026-11-27 | F001 | A | Approved as recommended | Mohamed Gobran | D1 logs next to the exe · D2 Serilog · D3 dialog and keep running · D4 commit F000 first |
+| 2026-11-27 | F001 | B | Ready | (completeness check) | Spec, PRD and tasks traced; within the approved plan |
+| 2026-11-27 | F002 | A | Approved with changes | Mohamed Gobran | D1 new WPF app · D2 built-in WPF themes · D3 accepted · D4 data next to the exe · D5 no CI · D6 keep both apps · D7 accepted |
+
+## History
+
+| Date | Feature | Change |
+|------|---------|--------|
+| 2026-11-27 | — | Spec-driven process, templates and tracking set up |
+| 2026-11-27 | F000 | Registered: simulation and retention work done before the process; builds clean, not yet run (Smart App Control), uncommitted |
+| 2026-11-27 | F001 | Study and plan written; awaiting approval |
+| 2026-11-27 | F002 | Study and plan written; awaiting approval |
+| 2026-11-27 | F000 | Committed as `9cc6a3a` on `feature/F001-stability-logging` (F001 D4) |
+| 2026-11-27 | F001 | Approved; spec, PRD and tasks written; T-01–T-13 done; my verification done (GC stress, clients, Stop/Start, resize, close, crash trail, publish); owner checklist open |
+| 2026-11-27 | F002 | Approved with changes; plan updated; F003–F011 registered |
+| 2026-11-27 | F001 | Committed on `feature/F001-stability-logging` together with `specs/` (publish profile force-added) |

@@ -1782,7 +1782,7 @@ namespace Snap7
         #endregion
     }
 
-    public class S7Server
+    public class S7Server : IDisposable
     {
         #region [Constants, private vars and TypeDefs]
 
@@ -1957,13 +1957,36 @@ namespace Snap7
         protected static extern int Srv_Destroy(ref IntPtr Server);
         ~S7Server()
         {
-            foreach(var Item in HArea)
+            DestroyNative();
+        }
+
+        /// <summary>Stops and destroys the native server, then unpins the area buffers.</summary>
+        public void Dispose()
+        {
+            DestroyNative();
+            GC.SuppressFinalize(this);
+        }
+
+        // Destroy the native server first: it stops its threads, which may still be reading
+        // the registered areas. Only then unpin the buffers. Tolerates a constructor that failed
+        // (no native handle, no area map), so the finalizer can never throw.
+        private void DestroyNative()
+        {
+            if (Server != IntPtr.Zero)
             {
-                GCHandle handle = Item.Value;
-                if (handle!=null)
-                    handle.Free();
+                Srv_Destroy(ref Server);
+                Server = IntPtr.Zero;
             }
-            Srv_Destroy(ref Server);
+
+            if (HArea != null)
+            {
+                foreach (var handle in HArea.Values)
+                {
+                    if (handle.IsAllocated)
+                        handle.Free();
+                }
+                HArea.Clear();
+            }
         }
         
         [DllImport(S7Consts.Snap7LibName)]

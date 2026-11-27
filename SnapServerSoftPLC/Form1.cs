@@ -1,49 +1,163 @@
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Windows.Forms;
+using Microsoft.Extensions.Logging;
+using SnapServerSoftPLC.Diagnostics;
 
 namespace SnapServerSoftPLC
 {
     public partial class Form1 : Form
     {
+        private const int MaxLogLines = 1000;
+        private const int LogRebuildSlack = 200;
+        private const int MaxMessagesPerDrain = 500;
+
         private PLCManager plcManager;
+        private readonly HealthMonitor healthMonitor;
+        private readonly ILogger uiLog = AppLog.CreateLogger("UI");
+        private readonly int uiThreadId = Environment.CurrentManagedThreadId;
+
+        // Status messages arrive from any thread (UI, snap7 native threads, timers). They are only
+        // queued there and shown by the UI thread, so no producer ever waits for the UI (F001 S2).
+        private readonly ConcurrentQueue<(DateTime Time, string Message)> pendingStatus = new();
+        private readonly Queue<string> logLines = new();
+        private int textBoxLineCount;
+        private volatile bool closing;
+        private string? lastTimerError;
 
         public Form1()
         {
             InitializeComponent();
-            
+            txtLog.MaxLength = 0; // no edit-control limit; the length is bounded by MaxLogLines
+            SetUpLogContextMenu();
+
             plcManager = new PLCManager();
             plcManager.StatusChanged += PLCManager_StatusChanged;
             plcManager.DataBlocksChanged += PLCManager_DataBlocksChanged;
-            
+            healthMonitor = new HealthMonitor(AppLog.CreateLogger("Health"), plcManager.GetHealthSummary, TimeSpan.FromSeconds(60));
+
             RefreshDataBlocksList();
             timerStatus.Start();
-            
+
             // Update UI to reflect current PLC state (in case it auto-started)
             UpdateUIForPLCState();
         }
 
         private void PLCManager_StatusChanged(object? sender, string message)
         {
-            this.Invoke((MethodInvoker)delegate {
-                LogMessage(message);
-                statusLabel.Text = message;
-            });
+            pendingStatus.Enqueue((DateTime.Now, message));
+            if (Environment.CurrentManagedThreadId == uiThreadId && IsHandleCreated && !closing)
+                DrainStatusMessages();
         }
 
         private void PLCManager_DataBlocksChanged(object? sender, EventArgs e)
         {
-            this.Invoke((MethodInvoker)delegate {
-                RefreshDataBlocksList();
-            });
+            if (Environment.CurrentManagedThreadId == uiThreadId)
+            {
+                if (!closing && !IsDisposed)
+                    RefreshDataBlocksList();
+                return;
+            }
+
+            // Never block a background thread on the UI; post the refresh instead.
+            if (closing || IsDisposed || !IsHandleCreated) return;
+            try
+            {
+                BeginInvoke(new Action(RefreshDataBlocksList));
+            }
+            catch (InvalidOperationException) { /* window handle gone or form disposed while closing */ }
         }
 
         private void LogMessage(string message)
         {
-            string timestamp = DateTime.Now.ToString("HH:mm:ss");
-            txtLog.AppendText($"[{timestamp}] {message}\r\n");
-            txtLog.SelectionStart = txtLog.Text.Length;
-            txtLog.ScrollToCaret();
+            PLCManager_StatusChanged(this, message);
+        }
+
+        /// <summary>Shows queued status messages: one AppendText per batch, at most ~1,000 lines kept.</summary>
+        private void DrainStatusMessages()
+        {
+            if (pendingStatus.IsEmpty) return;
+
+            var batch = new StringBuilder();
+            string? last = null;
+            int count = 0;
+            while (count < MaxMessagesPerDrain && pendingStatus.TryDequeue(out var item))
+            {
+                string line = $"[{item.Time:HH:mm:ss}] {item.Message}";
+                logLines.Enqueue(line);
+                batch.Append(line).Append("\r\n");
+                last = item.Message;
+                count++;
+            }
+            while (logLines.Count > MaxLogLines)
+                logLines.Dequeue();
+
+            textBoxLineCount += count;
+            if (textBoxLineCount > MaxLogLines + LogRebuildSlack)
+            {
+                txtLog.Text = string.Join("\r\n", logLines) + "\r\n";
+                textBoxLineCount = logLines.Count;
+                txtLog.SelectionStart = txtLog.TextLength;
+                txtLog.ScrollToCaret();
+            }
+            else
+            {
+                txtLog.AppendText(batch.ToString()); // also scrolls to the end
+            }
+
+            if (last != null)
+                statusLabel.Text = last;
+        }
+
+        private void SetUpLogContextMenu()
+        {
+            var menu = new ContextMenuStrip();
+            menu.Items.Add("Open log folder", null, (s, e) => AppPaths.OpenLogFolder());
+            menu.Items.Add("Copy", null, (s, e) =>
+            {
+                string text = txtLog.SelectionLength > 0 ? txtLog.SelectedText : txtLog.Text;
+                if (!string.IsNullOrEmpty(text))
+                    Clipboard.SetText(text);
+            });
+            menu.Items.Add("Clear view", null, (s, e) =>
+            {
+                logLines.Clear();
+                textBoxLineCount = 0;
+                txtLog.Clear();
+            });
+            txtLog.ContextMenuStrip = menu;
+        }
+
+        private void statusLogFolder_Click(object? sender, EventArgs e)
+        {
+            AppPaths.OpenLogFolder();
+        }
+
+        /// <summary>Tells the user when the previous session ended without a normal shutdown.</summary>
+        private void Form1_Shown(object? sender, EventArgs e)
+        {
+            if (!AppLog.IsFileLoggingActive)
+                LogMessage($"Warning: file logging is not available ({AppLog.InitializationError})");
+
+            var previous = SessionMarker.PreviousSession;
+            if (previous == null) return;
+
+            LogMessage("Warning: " + previous.Summary + " See the log folder for details.");
+            statusLogFolder.Text = "⚠ Previous session ended unexpectedly - open log folder";
+            statusLogFolder.ForeColor = System.Drawing.Color.DarkOrange;
+
+            // A modal message only for a recorded failure; stopping the debugger is routine.
+            if (previous.HadFailure)
+            {
+                var answer = MessageBox.Show(
+                    previous.Summary + "\n\nOpen the log folder?",
+                    "Snap7 Soft PLC - Previous session crashed", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                if (answer == DialogResult.Yes)
+                    AppPaths.OpenLogFolder();
+            }
         }
 
         private void btnStartPLC_Click(object sender, EventArgs e)
@@ -380,23 +494,41 @@ namespace SnapServerSoftPLC
 
         private void timerStatus_Tick(object sender, EventArgs e)
         {
-            var status = plcManager.GetServerStatus();
-            
-            lblServerStatus.Text = status.IsRunning ? "Server: Running" : "Server: Stopped";
-            lblClients.Text = $"Clients: {status.ClientsCount}";
-            
-            if (status.IsRunning && status.ClientsCount > 0)
-            {
-                lblClients.ForeColor = System.Drawing.Color.Green;
-            }
-            else
-            {
-                lblClients.ForeColor = System.Drawing.Color.Black;
-            }
+            if (closing) return;
 
-            if (plcManager.IsSimulationRunning)
+            // A failure here would repeat twice a second: log each distinct error once instead of
+            // sending every tick to the global error dialog.
+            try
             {
-                RefreshVariableValues();
+                DrainStatusMessages();
+
+                var status = plcManager.GetServerStatus();
+
+                lblServerStatus.Text = status.IsRunning ? "Server: Running" : "Server: Stopped";
+                lblClients.Text = $"Clients: {status.ClientsCount}";
+
+                if (status.IsRunning && status.ClientsCount > 0)
+                {
+                    lblClients.ForeColor = System.Drawing.Color.Green;
+                }
+                else
+                {
+                    lblClients.ForeColor = System.Drawing.Color.Black;
+                }
+
+                if (plcManager.IsSimulationRunning)
+                {
+                    RefreshVariableValues();
+                }
+                lastTimerError = null;
+            }
+            catch (Exception ex)
+            {
+                if (ex.Message != lastTimerError)
+                {
+                    lastTimerError = ex.Message;
+                    uiLog.LogError(ex, "Status refresh failed");
+                }
             }
         }
 
@@ -646,6 +778,13 @@ namespace SnapServerSoftPLC
 
         private void Form1_FormClosing(object sender, FormClosingEventArgs e)
         {
+            // Stop UI producers first, then shut the PLC down. Messages raised during shutdown
+            // still reach the log file; they are no longer shown.
+            closing = true;
+            timerStatus.Stop();
+            plcManager.StatusChanged -= PLCManager_StatusChanged;
+            plcManager.DataBlocksChanged -= PLCManager_DataBlocksChanged;
+            healthMonitor.Dispose();
             plcManager?.Dispose();
         }
     }

@@ -150,8 +150,8 @@ The Snap7 Soft PLC Server is a Windows desktop application that emulates a Sieme
 4. **Click "Copy"** - All variables and values are duplicated
 
 ### Data Block Status Indicators
-- ✅ **Green checkmark** - Successfully registered with server
-- ❌ **Red X** - Registration failed (check log for details)
+- ✅ **Checkmark** - Registered with the server: S7 clients can read and write it
+- ❌ **X** - Not registered. This is normal while the PLC is stopped: data blocks are registered when you press **Start PLC** and released on **Stop PLC**. If you see ✗ while the PLC is running, registration failed; check the log for details.
 
 ---
 
@@ -367,7 +367,7 @@ client.connect('192.168.1.100', 0, 1)
 
 ### Manual Database Access
 - **Tool**: DB Browser for SQLite (free download)
-- **File**: `plc_config.db` in application folder
+- **File**: `plc_config.db` in the application folder (next to `Snap7ServerSoftPLC.exe`), whatever folder the app is started from. If an older copy exists only in the folder the app was started from, that copy is used and the log says so; move it next to the exe to make that permanent.
 - **Tables**: `ServerConfig`, `DataBlocks`, `Variables`
 
 ### Configuration Restore
@@ -411,6 +411,34 @@ client.connect('192.168.1.100', 0, 1)
 - 🎯 **Organize variables** by offset to avoid gaps in memory
 - 🎯 **Monitor client count** - Too many clients can slow performance
 
+### Log Files and Crash Diagnostics
+
+The on-screen log shows the last 1,000 lines. Everything is also written to **log files**, which survive a crash.
+
+| | |
+|---|---|
+| **Where** | `logs\` next to `Snap7ServerSoftPLC.exe`. If that folder can't be written (for example, under Program Files): `%LOCALAPPDATA%\Snap7SoftPLC\logs` |
+| **Open it** | Click **Open log folder** at the right of the status bar, or right-click the log panel → *Open log folder* |
+| **Files** | `softplc-YYYYMMDD.log`, a new file each day (and every 10 MB). Kept for 14 days. |
+| **Contents** | Startup details (version, .NET, paths), PLC start/stop, every client connect and disconnect with its IP address, data block and variable changes, warnings and errors with full details, and a **health line every minute** (uptime, clients, memory, handles, threads) |
+
+**After a crash.** If the app crashed, was killed, or the debugger was stopped, the next start says so:
+- a warning in the log panel,
+- *"⚠ Previous session ended unexpectedly"* in the status bar.
+
+If the crash was an error the app could record, a message box also shows the error. Open the log folder and look at the last lines before the restart.
+
+**Unexpected errors while running.** An error in the window shows a message and the PLC **keeps running**; the details are in the log. Errors on background threads are logged before the app closes.
+
+**Diagnostics switches** (environment variables, set before starting the app):
+
+| Variable | Effect |
+|---|---|
+| `SNAP7SOFTPLC_LOG_LEVEL=Debug` | More detail, including every client request (large logs; for troubleshooting only) |
+| `SNAP7SOFTPLC_GC_STRESS=1` | Forces a garbage collection every second. Used to verify stability fixes; not for normal use |
+
+**Publishing a build.** Use the *FolderProfile* publish profile (Visual Studio *Publish*, or `dotnet publish -p:PublishProfile=FolderProfile`). It publishes a 64-bit Release build and empties `bin\publish\` first. Leftover files from an older publish (for example, a 32-bit `e_sqlite3.dll`) made the published app close at startup.
+
 ### Log Analysis
 **Success Messages:**
 - `PLC Started Successfully` - Server running
@@ -432,6 +460,7 @@ client.connect('192.168.1.100', 0, 1)
 - `Variable name already exists` - Duplicate variable names
 
 ### Getting Help
+- **Log files** - `logs\` next to the exe (**Open log folder** in the status bar); include the relevant file when reporting a problem
 - **Application Log** - Check log panel for detailed error messages
 - **Memory Usage Display** - Real-time memory and bit usage information
 - **Address Validation** - Use bit-aware dialogs for conflict detection

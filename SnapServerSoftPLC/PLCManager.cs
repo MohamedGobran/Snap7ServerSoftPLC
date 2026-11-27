@@ -2,6 +2,10 @@ using Snap7;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
+using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
+using SnapServerSoftPLC.Diagnostics;
 
 namespace SnapServerSoftPLC
 {
@@ -10,7 +14,25 @@ namespace SnapServerSoftPLC
         private S7Server server;
         private Dictionary<int, PLCDataBlock> dataBlocks;
         private PLCDatabase database;
-        private bool isRunning = false;
+        private volatile bool isRunning = false;
+        private bool disposed;
+
+        private readonly ILogger log;
+        private readonly ILogger serverLog;
+        private string? lastServerStatusError;
+
+        // snap7 keeps a raw function pointer to this delegate and calls it from its own threads.
+        // The field keeps the delegate alive for the server's lifetime: passing the method group
+        // directly lets the garbage collector free it, and the next server event then kills the
+        // process with no exception (F001 S1).
+        private readonly S7Server.TSrvCallback serverEventCallback;
+
+        // Server and client lifecycle events only. Per-request events (PDU incoming, data read and
+        // write, ...) would call into .NET on every client request; they are enabled with Debug logging.
+        private const uint LifecycleEventMask = 0x0000FFFF;
+
+        // server.Stop() waits for snap7's client threads; never let that freeze the window for longer.
+        private static readonly TimeSpan ServerStopTimeout = TimeSpan.FromSeconds(5);
 
         // Guards data blocks, variables and their memory against the simulation thread.
         // Take it around any change to dataBlocks, a block's Variables/Data, or a variable's address.
@@ -34,48 +56,129 @@ namespace SnapServerSoftPLC
 
         public PLCManager()
         {
+            log = AppLog.CreateLogger<PLCManager>();
+            serverLog = AppLog.CreateLogger("Server");
+
             server = new S7Server();
             dataBlocks = new Dictionary<int, PLCDataBlock>();
-            database = new PLCDatabase();
+            database = new PLCDatabase(AppPaths.ResolveDatabasePath(log));
 
             simulation = new SimulationEngine(syncRoot, () => dataBlocks.Values, server);
-            simulation.Error += (s, message) => StatusChanged?.Invoke(this, message);
+            simulation.Error += (s, message) => Report(message, LogLevel.Warning);
 
-            // Set up server event callback
-            server.SetEventsCallBack(OnServerEvent, IntPtr.Zero);
+            // Set up server event callback (rooted in a field, see serverEventCallback)
+            serverEventCallback = OnServerEvent;
+            server.SetEventsCallBack(serverEventCallback, IntPtr.Zero);
+            server.EventMask = serverLog.IsEnabled(LogLevel.Debug) ? 0xFFFFFFFF : LifecycleEventMask;
 
             // Load configuration from database
             LoadConfiguration();
         }
 
+        /// <summary>One-line server summary for the periodic health log.</summary>
+        public string GetHealthSummary()
+        {
+            var status = GetServerStatus();
+            return $"server {(status.IsRunning ? "running" : "stopped")}, clients {status.ClientsCount}, " +
+                   $"DBs {status.DataBlockCount}, simulated {simulation.CountSimulatedVariables()}";
+        }
+
+        /// <summary>
+        /// Logs a status message and passes it to the UI. Safe on any thread; never throws.
+        /// The level is derived from the wording ("Error...", "Warning...", "Failed...").
+        /// </summary>
+        private void Report(string message, Exception? exception = null)
+        {
+            Report(message, ClassifyStatus(message, exception), exception);
+        }
+
+        private void Report(string message, LogLevel level, Exception? exception = null)
+        {
+            try
+            {
+                log.Log(level, exception, "{Status}", message);
+            }
+            catch
+            {
+                // logging must never break the caller
+            }
+            RaiseStatusChanged(message);
+        }
+
+        private static LogLevel ClassifyStatus(string message, Exception? exception)
+        {
+            bool isWarning = message.StartsWith("Warning", StringComparison.OrdinalIgnoreCase)
+                          || message.StartsWith("Cannot", StringComparison.OrdinalIgnoreCase)
+                          || message.Contains("validation failed", StringComparison.OrdinalIgnoreCase);
+            if (exception != null)
+                return isWarning ? LogLevel.Warning : LogLevel.Error;
+            if (message.StartsWith("Error", StringComparison.OrdinalIgnoreCase)
+                || message.StartsWith("Failed", StringComparison.OrdinalIgnoreCase))
+                return LogLevel.Error;
+            return isWarning ? LogLevel.Warning : LogLevel.Information;
+        }
+
+        /// <summary>Raises StatusChanged; a failing handler is logged and never reaches the caller.</summary>
+        private void RaiseStatusChanged(string message)
+        {
+            var handler = StatusChanged;
+            if (handler == null) return;
+            try
+            {
+                handler(this, message);
+            }
+            catch (Exception ex)
+            {
+                try { log.LogWarning(ex, "A status handler failed for: {Status}", message); } catch { }
+            }
+        }
+
+        private void RaiseDataBlocksChanged()
+        {
+            try
+            {
+                DataBlocksChanged?.Invoke(this, EventArgs.Empty);
+            }
+            catch (Exception ex)
+            {
+                try { log.LogWarning(ex, "A data block change handler failed"); } catch { }
+            }
+        }
+
         public bool StartPLC()
         {
+            if (isRunning)
+            {
+                Report("PLC is already running");
+                return true;
+            }
+
             try
             {
                 // Get bind address from configuration
                 var (port, autoStart, serverName, bindAddress, rack, slot) = database.GetServerConfig();
-                
+
+                // Areas are registered only while the PLC runs, and before the first client can connect.
+                RegisterLoadedDataBlocks();
+
                 int result;
                 if (bindAddress == "0.0.0.0")
                 {
                     // Bind to all interfaces (default behavior)
                     result = server.Start();
-                    StatusChanged?.Invoke(this, $"Starting PLC server on all interfaces, port {port}");
+                    Report($"Starting PLC server on all interfaces, port {port}");
                 }
                 else
                 {
                     // Bind to specific IP address
                     result = server.StartTo(bindAddress);
-                    StatusChanged?.Invoke(this, $"Starting PLC server on {bindAddress}:{port}");
+                    Report($"Starting PLC server on {bindAddress}:{port}");
                 }
-                
+
                 if (result == 0)
                 {
                     isRunning = true;
-                    StatusChanged?.Invoke(this, $"PLC Started Successfully - Clients can connect to {bindAddress}:{port} (Rack: {rack}, Slot: {slot})");
-                    
-                    // Register all loaded data blocks with the server
-                    RegisterLoadedDataBlocks();
+                    Report($"PLC Started Successfully - Clients can connect to {bindAddress}:{port} (Rack: {rack}, Slot: {slot})");
 
                     // Start generating simulated values (counters, random values, waveforms)
                     simulation.Start();
@@ -83,19 +186,22 @@ namespace SnapServerSoftPLC
                         SimulationAutosaveMs, SimulationAutosaveMs);
                     int simulated = simulation.CountSimulatedVariables();
                     if (simulated > 0)
-                        StatusChanged?.Invoke(this, $"Simulation running for {simulated} variable(s)");
+                        Report($"Simulation running for {simulated} variable(s)");
 
                     return true;
                 }
                 else
                 {
-                    StatusChanged?.Invoke(this, $"Failed to start PLC: {server.ErrorText(result)}");
+                    UnregisterAllDataBlocks();
+                    Report($"Failed to start PLC: {server.ErrorText(result)}");
                     return false;
                 }
             }
             catch (Exception ex)
             {
-                StatusChanged?.Invoke(this, $"Error starting PLC: {ex.Message}");
+                if (!isRunning)
+                    UnregisterAllDataBlocks();
+                Report($"Error starting PLC: {ex.Message}", ex);
                 return false;
             }
         }
@@ -107,15 +213,59 @@ namespace SnapServerSoftPLC
                 simulation.Stop();
                 StopAutosave();
                 PersistSimulatedValues(); // keep the exact values the simulation stopped at
-                int result = server.Stop();
+
+                if (!TryStopServer(out int result))
+                {
+                    // snap7 may still be serving clients from the areas, so they stay registered.
+                    Report($"Error: the S7 server did not stop within {ServerStopTimeout.TotalSeconds:0} s; it is still marked as running", LogLevel.Error);
+                    return false;
+                }
+
                 isRunning = false;
-                StatusChanged?.Invoke(this, "PLC Stopped");
+                UnregisterAllDataBlocks();
+                Report("PLC Stopped");
+                RaiseDataBlocksChanged();
                 return result == 0;
             }
             catch (Exception ex)
             {
-                StatusChanged?.Invoke(this, $"Error stopping PLC: {ex.Message}");
+                Report($"Error stopping PLC: {ex.Message}", ex);
                 return false;
+            }
+        }
+
+        /// <summary>
+        /// Stops snap7 on a worker thread with a time limit. snap7 waits for its client threads to
+        /// finish; the calling (UI) thread must never wait on that indefinitely.
+        /// </summary>
+        private bool TryStopServer(out int result)
+        {
+            var stopTask = Task.Run(() => server.Stop());
+            if (stopTask.Wait(ServerStopTimeout))
+            {
+                result = stopTask.Result;
+                if (result != 0)
+                    log.LogWarning("server.Stop() returned {Code}: {Error}", result, server.ErrorText(result));
+                return true;
+            }
+
+            result = -1;
+            return false;
+        }
+
+        /// <summary>Unregisters every registered area. Only call when the server is stopped.</summary>
+        private void UnregisterAllDataBlocks()
+        {
+            lock (syncRoot)
+            {
+                foreach (var dataBlock in dataBlocks.Values)
+                {
+                    if (!dataBlock.IsRegistered) continue;
+                    int result = server.UnregisterArea(S7Server.srvAreaDB, dataBlock.Number);
+                    if (result != 0)
+                        log.LogWarning("Could not unregister DB{Number}: {Error}", dataBlock.Number, server.ErrorText(result));
+                    dataBlock.IsRegistered = false;
+                }
             }
         }
 
@@ -189,14 +339,8 @@ namespace SnapServerSoftPLC
             lastPersistError = error;
             if (error == null) return;
 
-            try
-            {
-                StatusChanged?.Invoke(this, $"Warning: Failed to save simulated values: {error}");
-            }
-            catch
-            {
-                // UI may be closing; never crash the timer thread
-            }
+            // Report never throws, so the timer thread is safe even while the UI is closing.
+            Report($"Warning: Failed to save simulated values: {error}", LogLevel.Warning);
         }
 
         public bool AddDataBlock(int number, int size = 1024, string name = "", string comment = "")
@@ -205,7 +349,7 @@ namespace SnapServerSoftPLC
             {
                 if (dataBlocks.ContainsKey(number))
                 {
-                    StatusChanged?.Invoke(this, $"Data Block DB{number} already exists");
+                    Report($"Data Block DB{number} already exists");
                     return false;
                 }
 
@@ -214,13 +358,18 @@ namespace SnapServerSoftPLC
                     dataBlock.Name = name;
                 dataBlock.Comment = comment;
 
-                // Register the data block with the server
-                byte[] dataArray = dataBlock.Data;
-                StatusChanged?.Invoke(this, $"Attempting to register DB{number} with area code: 0x{S7Server.srvAreaDB:X2}");
-                int result = server.RegisterArea(S7Server.srvAreaDB, number, ref dataArray, dataBlock.Data.Length);
+                // Areas are registered only while the PLC runs; a stopped PLC registers it on Start.
+                int result = 0;
+                if (isRunning)
+                {
+                    byte[] dataArray = dataBlock.Data;
+                    log.LogDebug("Registering DB{Number} with area code 0x{AreaCode:X2}", number, S7Server.srvAreaDB);
+                    result = server.RegisterArea(S7Server.srvAreaDB, number, ref dataArray, dataBlock.Data.Length);
+                    dataBlock.IsRegistered = result == 0;
+                }
+
                 if (result == 0)
                 {
-                    dataBlock.IsRegistered = true;
                     lock (syncRoot)
                     {
                         dataBlocks[number] = dataBlock;
@@ -233,21 +382,21 @@ namespace SnapServerSoftPLC
                     }
                     catch (Exception dbEx)
                     {
-                        StatusChanged?.Invoke(this, $"Warning: Failed to save DB{number} to database: {dbEx.Message}");
+                        Report($"Warning: Failed to save DB{number} to database: {dbEx.Message}", dbEx);
                     }
                     
-                    StatusChanged?.Invoke(this, $"Data Block DB{number} added successfully");
+                    Report($"Data Block DB{number} added successfully");
                     return true;
                 }
                 else
                 {
-                    StatusChanged?.Invoke(this, $"Failed to register DB{number}: {server.ErrorText(result)}");
+                    Report($"Failed to register DB{number}: {server.ErrorText(result)}");
                     return false;
                 }
             }
             catch (Exception ex)
             {
-                StatusChanged?.Invoke(this, $"Error adding data block DB{number}: {ex.Message}");
+                Report($"Error adding data block DB{number}: {ex.Message}", ex);
                 return false;
             }
         }
@@ -258,15 +407,20 @@ namespace SnapServerSoftPLC
             {
                 if (!dataBlocks.ContainsKey(number))
                 {
-                    StatusChanged?.Invoke(this, $"Data Block DB{number} does not exist");
+                    Report($"Data Block DB{number} does not exist");
                     return false;
                 }
 
-                // Unregister from server
-                int result;
+                // Unregister from server (only registered while the PLC runs)
+                int result = 0;
                 lock (syncRoot)
                 {
-                    result = server.UnregisterArea(S7Server.srvAreaDB, number);
+                    if (dataBlocks[number].IsRegistered)
+                    {
+                        result = server.UnregisterArea(S7Server.srvAreaDB, number);
+                        if (result != 0)
+                            log.LogWarning("Could not unregister DB{Number}: {Error}", number, server.ErrorText(result));
+                    }
                     dataBlocks.Remove(number);
                 }
                 
@@ -277,16 +431,16 @@ namespace SnapServerSoftPLC
                 }
                 catch (Exception dbEx)
                 {
-                    StatusChanged?.Invoke(this, $"Warning: Failed to remove DB{number} from database: {dbEx.Message}");
+                    Report($"Warning: Failed to remove DB{number} from database: {dbEx.Message}", dbEx);
                 }
                 
-                StatusChanged?.Invoke(this, $"Data Block DB{number} removed");
+                Report($"Data Block DB{number} removed");
 
                 return result == 0;
             }
             catch (Exception ex)
             {
-                StatusChanged?.Invoke(this, $"Error removing data block DB{number}: {ex.Message}");
+                Report($"Error removing data block DB{number}: {ex.Message}", ex);
                 return false;
             }
         }
@@ -303,7 +457,7 @@ namespace SnapServerSoftPLC
                 var dataBlock = GetDataBlock(dbNumber);
                 if (dataBlock == null)
                 {
-                    StatusChanged?.Invoke(this, $"Data Block DB{dbNumber} does not exist");
+                    Report($"Data Block DB{dbNumber} does not exist");
                     return false;
                 }
 
@@ -311,7 +465,7 @@ namespace SnapServerSoftPLC
                 var validationResult = ValidateVariableAddition(dataBlock, name, dataType, offset, bitOffset);
                 if (!validationResult.IsValid)
                 {
-                    StatusChanged?.Invoke(this, $"Validation failed: {validationResult.ErrorMessage}");
+                    Report($"Validation failed: {validationResult.ErrorMessage}");
                     return false;
                 }
 
@@ -327,15 +481,15 @@ namespace SnapServerSoftPLC
                 }
                 catch (Exception dbEx)
                 {
-                    StatusChanged?.Invoke(this, $"Warning: Failed to save variable '{name}' to database: {dbEx.Message}");
+                    Report($"Warning: Failed to save variable '{name}' to database: {dbEx.Message}", dbEx);
                 }
                 
-                StatusChanged?.Invoke(this, $"Variable '{name}' added to DB{dbNumber} at offset {offset}");
+                Report($"Variable '{name}' added to DB{dbNumber} at offset {offset}");
                 return true;
             }
             catch (Exception ex)
             {
-                StatusChanged?.Invoke(this, $"Error adding variable '{name}': {ex.Message}");
+                Report($"Error adding variable '{name}': {ex.Message}", ex);
                 return false;
             }
         }
@@ -445,7 +599,7 @@ namespace SnapServerSoftPLC
                 var dataBlock = GetDataBlock(dbNumber);
                 if (dataBlock == null)
                 {
-                    StatusChanged?.Invoke(this, $"Data Block DB{dbNumber} does not exist");
+                    Report($"Data Block DB{dbNumber} does not exist");
                     return false;
                 }
 
@@ -461,14 +615,14 @@ namespace SnapServerSoftPLC
                 }
                 catch (Exception dbEx)
                 {
-                    StatusChanged?.Invoke(this, $"Warning: Failed to save variable value to database: {dbEx.Message}");
+                    Report($"Warning: Failed to save variable value to database: {dbEx.Message}", dbEx);
                 }
                 
                 return true;
             }
             catch (Exception ex)
             {
-                StatusChanged?.Invoke(this, $"Error setting variable value: {ex.Message}");
+                Report($"Error setting variable value: {ex.Message}", ex);
                 return false;
             }
         }
@@ -490,7 +644,7 @@ namespace SnapServerSoftPLC
                 var dataBlock = GetDataBlock(dbNumber);
                 if (dataBlock == null)
                 {
-                    StatusChanged?.Invoke(this, $"Data Block DB{dbNumber} does not exist");
+                    Report($"Data Block DB{dbNumber} does not exist");
                     return 0;
                 }
 
@@ -513,7 +667,7 @@ namespace SnapServerSoftPLC
 
                 if (updated.Count == 0)
                 {
-                    StatusChanged?.Invoke(this, $"No matching variables found in DB{dbNumber}");
+                    Report($"No matching variables found in DB{dbNumber}");
                     return 0;
                 }
 
@@ -524,7 +678,7 @@ namespace SnapServerSoftPLC
                 }
                 catch (Exception dbEx)
                 {
-                    StatusChanged?.Invoke(this, $"Warning: Failed to save simulation settings to database: {dbEx.Message}");
+                    Report($"Warning: Failed to save simulation settings to database: {dbEx.Message}", dbEx);
                 }
 
                 string target = updated.Count == 1 ? $"'{updated[0].Name}'" : $"{updated.Count} variables";
@@ -534,18 +688,18 @@ namespace SnapServerSoftPLC
                     string when = !dataBlock.SimulationEnabled ? $" (DB{dbNumber} simulation is stopped - use Start DB Sim)"
                                 : !isRunning ? " (starts when the PLC is running)"
                                 : "";
-                    StatusChanged?.Invoke(this, $"Simulation set for {target} in DB{dbNumber}: {first.Simulation.Describe(first.DataType)}{when}");
+                    Report($"Simulation set for {target} in DB{dbNumber}: {first.Simulation.Describe(first.DataType)}{when}");
                 }
                 else
                 {
-                    StatusChanged?.Invoke(this, $"Simulation removed from {target} in DB{dbNumber}");
+                    Report($"Simulation removed from {target} in DB{dbNumber}");
                 }
 
                 return updated.Count;
             }
             catch (Exception ex)
             {
-                StatusChanged?.Invoke(this, $"Error setting simulation: {ex.Message}");
+                Report($"Error setting simulation: {ex.Message}", ex);
                 return 0;
             }
         }
@@ -576,7 +730,7 @@ namespace SnapServerSoftPLC
                 var dataBlock = GetDataBlock(dbNumber);
                 if (dataBlock == null)
                 {
-                    StatusChanged?.Invoke(this, $"Data Block DB{dbNumber} does not exist");
+                    Report($"Data Block DB{dbNumber} does not exist");
                     return false;
                 }
 
@@ -604,7 +758,7 @@ namespace SnapServerSoftPLC
 
                 if (total == 0)
                 {
-                    StatusChanged?.Invoke(this, $"DB{dbNumber} has no variables that can be simulated");
+                    Report($"DB{dbNumber} has no variables that can be simulated");
                     return false;
                 }
 
@@ -614,17 +768,17 @@ namespace SnapServerSoftPLC
                 }
                 catch (Exception dbEx)
                 {
-                    StatusChanged?.Invoke(this, $"Warning: Failed to save DB{dbNumber} simulation state: {dbEx.Message}");
+                    Report($"Warning: Failed to save DB{dbNumber} simulation state: {dbEx.Message}", dbEx);
                 }
 
                 string defaults = defaulted > 0 ? $", {defaulted} with default settings" : "";
                 string when = isRunning ? "" : " - values change when the PLC is running";
-                StatusChanged?.Invoke(this, $"DB{dbNumber} simulation started: {total} variable(s){defaults}{when}");
+                Report($"DB{dbNumber} simulation started: {total} variable(s){defaults}{when}");
                 return true;
             }
             catch (Exception ex)
             {
-                StatusChanged?.Invoke(this, $"Error starting DB{dbNumber} simulation: {ex.Message}");
+                Report($"Error starting DB{dbNumber} simulation: {ex.Message}", ex);
                 return false;
             }
         }
@@ -640,7 +794,7 @@ namespace SnapServerSoftPLC
                 var dataBlock = GetDataBlock(dbNumber);
                 if (dataBlock == null)
                 {
-                    StatusChanged?.Invoke(this, $"Data Block DB{dbNumber} does not exist");
+                    Report($"Data Block DB{dbNumber} does not exist");
                     return false;
                 }
 
@@ -656,15 +810,15 @@ namespace SnapServerSoftPLC
                 }
                 catch (Exception dbEx)
                 {
-                    StatusChanged?.Invoke(this, $"Warning: Failed to save DB{dbNumber} simulation state: {dbEx.Message}");
+                    Report($"Warning: Failed to save DB{dbNumber} simulation state: {dbEx.Message}", dbEx);
                 }
 
-                StatusChanged?.Invoke(this, $"DB{dbNumber} simulation stopped - values kept, settings retained");
+                Report($"DB{dbNumber} simulation stopped - values kept, settings retained");
                 return true;
             }
             catch (Exception ex)
             {
-                StatusChanged?.Invoke(this, $"Error stopping DB{dbNumber} simulation: {ex.Message}");
+                Report($"Error stopping DB{dbNumber} simulation: {ex.Message}", ex);
                 return false;
             }
         }
@@ -689,7 +843,12 @@ namespace SnapServerSoftPLC
             }
             catch (Exception ex)
             {
-                StatusChanged?.Invoke(this, $"Error getting server status: {ex.Message}");
+                // Polled twice a second by the UI and by the health log: report each distinct error once.
+                if (ex.Message != lastServerStatusError)
+                {
+                    lastServerStatusError = ex.Message;
+                    Report($"Error getting server status: {ex.Message}", ex);
+                }
                 return new ServerStatusInfo
                 {
                     IsRunning = isRunning,
@@ -711,80 +870,88 @@ namespace SnapServerSoftPLC
                 var savedDataBlocks = database.LoadAllDataBlocks();
                 foreach (var dataBlock in savedDataBlocks)
                 {
+                    // Put the saved values into the block memory now, once. Writing them at every
+                    // registration would overwrite values S7 clients wrote, on each Stop -> Start.
+                    WriteStoredValuesToMemory(dataBlock);
                     dataBlocks[dataBlock.Number] = dataBlock;
                 }
-                
-                StatusChanged?.Invoke(this, $"Configuration loaded: {savedDataBlocks.Count} data blocks, Port: {port}, Bind: {bindAddress}");
-                StatusChanged?.Invoke(this, $"Client connection parameters: Rack={rack}, Slot={slot} (informational)");
+
+                int variableCount = savedDataBlocks.Sum(b => b.Variables.Count);
+                Report($"Configuration loaded: {savedDataBlocks.Count} data blocks, {variableCount} variables, Port: {port}, Bind: {bindAddress}");
+                Report($"Client connection parameters: Rack={rack}, Slot={slot} (informational)");
                 
                 // Auto-start if configured
                 if (autoStart)
                 {
-                    StatusChanged?.Invoke(this, "Auto-starting PLC...");
+                    Report("Auto-starting PLC...");
                     StartPLC();
                 }
             }
             catch (Exception ex)
             {
-                StatusChanged?.Invoke(this, $"Error loading configuration: {ex.Message}");
+                Report($"Error loading configuration: {ex.Message}", ex);
             }
         }
 
+        private void WriteStoredValuesToMemory(PLCDataBlock dataBlock)
+        {
+            foreach (var variable in dataBlock.Variables)
+            {
+                try
+                {
+                    dataBlock.SetVariableValue(variable.Name, variable.Value);
+                }
+                catch (Exception ex)
+                {
+                    Report($"Warning: Could not restore the value of '{variable.Name}' in DB{dataBlock.Number}: {ex.Message}", ex);
+                }
+            }
+        }
+
+        /// <summary>Registers every block that is not registered yet. Called by StartPLC.</summary>
         private void RegisterLoadedDataBlocks()
         {
             int registeredCount = 0;
             int failedCount = 0;
 
-            foreach (var dataBlock in dataBlocks.Values)
+            lock (syncRoot)
             {
-                try
+                foreach (var dataBlock in dataBlocks.Values)
                 {
-                    byte[] dataArray = dataBlock.Data;
-                    int result = server.RegisterArea(S7Server.srvAreaDB, dataBlock.Number, ref dataArray, dataBlock.Data.Length);
-                    
-                    if (result == 0)
+                    if (dataBlock.IsRegistered) continue;
+                    try
                     {
-                        dataBlock.IsRegistered = true;
-                        registeredCount++;
-                        
-                        // Write variable values to data array
-                        foreach (var variable in dataBlock.Variables)
+                        byte[] dataArray = dataBlock.Data;
+                        int result = server.RegisterArea(S7Server.srvAreaDB, dataBlock.Number, ref dataArray, dataBlock.Data.Length);
+
+                        if (result == 0)
                         {
-                            dataBlock.SetVariableValue(variable.Name, variable.Value);
+                            dataBlock.IsRegistered = true;
+                            registeredCount++;
                         }
-                        
-                        // Update database with registration status
-                        try
+                        else
                         {
-                            database.SaveDataBlock(dataBlock);
-                        }
-                        catch (Exception dbEx)
-                        {
-                            StatusChanged?.Invoke(this, $"Warning: Failed to update DB{dataBlock.Number} status in database: {dbEx.Message}");
+                            failedCount++;
+                            Report($"Failed to register DB{dataBlock.Number}: {server.ErrorText(result)}");
                         }
                     }
-                    else
+                    catch (Exception ex)
                     {
                         failedCount++;
-                        StatusChanged?.Invoke(this, $"Failed to register DB{dataBlock.Number}: {server.ErrorText(result)}");
+                        Report($"Error registering DB{dataBlock.Number}: {ex.Message}", ex);
                     }
-                }
-                catch (Exception ex)
-                {
-                    failedCount++;
-                    StatusChanged?.Invoke(this, $"Error registering DB{dataBlock.Number}: {ex.Message}");
                 }
             }
 
             if (registeredCount > 0)
             {
-                StatusChanged?.Invoke(this, $"Registered {registeredCount} data blocks with server");
+                Report($"Registered {registeredCount} data blocks with server");
                 // Trigger UI refresh to show updated registration status
-                DataBlocksChanged?.Invoke(this, EventArgs.Empty);
+                RaiseDataBlocksChanged();
             }
             if (failedCount > 0)
             {
-                StatusChanged?.Invoke(this, $"Failed to register {failedCount} data blocks");
+                Report($"Failed to register {failedCount} data blocks");
             }
         }
 
@@ -797,11 +964,11 @@ namespace SnapServerSoftPLC
                 {
                     database.SaveDataBlock(dataBlock);
                 }
-                StatusChanged?.Invoke(this, "Configuration saved successfully");
+                Report("Configuration saved successfully");
             }
             catch (Exception ex)
             {
-                StatusChanged?.Invoke(this, $"Error saving configuration: {ex.Message}");
+                Report($"Error saving configuration: {ex.Message}", ex);
             }
         }
 
@@ -811,11 +978,11 @@ namespace SnapServerSoftPLC
             {
                 var (port, _, serverName, bindAddress, rack, slot) = database.GetServerConfig();
                 database.SaveServerConfig(port, autoStart, serverName, bindAddress, rack, slot);
-                StatusChanged?.Invoke(this, $"Auto-start set to: {autoStart}");
+                Report($"Auto-start set to: {autoStart}");
             }
             catch (Exception ex)
             {
-                StatusChanged?.Invoke(this, $"Error setting auto-start: {ex.Message}");
+                Report($"Error setting auto-start: {ex.Message}", ex);
             }
         }
 
@@ -829,11 +996,11 @@ namespace SnapServerSoftPLC
             try
             {
                 database.SaveServerConfig(port, autoStart, serverName, bindAddress, rack, slot);
-                StatusChanged?.Invoke(this, $"Network configuration updated: {bindAddress}:{port}, Rack: {rack}, Slot: {slot}");
+                Report($"Network configuration updated: {bindAddress}:{port}, Rack: {rack}, Slot: {slot}");
             }
             catch (Exception ex)
             {
-                StatusChanged?.Invoke(this, $"Error setting network configuration: {ex.Message}");
+                Report($"Error setting network configuration: {ex.Message}", ex);
             }
         }
 
@@ -845,14 +1012,14 @@ namespace SnapServerSoftPLC
                 var dataBlock = GetDataBlock(dbNumber);
                 if (dataBlock == null)
                 {
-                    StatusChanged?.Invoke(this, $"Data Block DB{dbNumber} does not exist");
+                    Report($"Data Block DB{dbNumber} does not exist");
                     return false;
                 }
 
                 var variable = dataBlock.Variables.Find(v => v.Name == oldName);
                 if (variable == null)
                 {
-                    StatusChanged?.Invoke(this, $"Variable '{oldName}' not found in DB{dbNumber}");
+                    Report($"Variable '{oldName}' not found in DB{dbNumber}");
                     return false;
                 }
 
@@ -860,7 +1027,7 @@ namespace SnapServerSoftPLC
                 var validationResult = ValidateVariableAddition(dataBlock, newName, newDataType, newOffset, newBitOffset, oldName);
                 if (!validationResult.IsValid)
                 {
-                    StatusChanged?.Invoke(this, $"Update validation failed: {validationResult.ErrorMessage}");
+                    Report($"Update validation failed: {validationResult.ErrorMessage}");
                     return false;
                 }
 
@@ -899,7 +1066,7 @@ namespace SnapServerSoftPLC
 
                 if (oldDataType != newDataType)
                 {
-                    StatusChanged?.Invoke(this, $"Variable data type changed from {oldDataType} to {newDataType}, value reset to default");
+                    Report($"Variable data type changed from {oldDataType} to {newDataType}, value reset to default");
                 }
 
                 // Auto-save to database
@@ -909,16 +1076,16 @@ namespace SnapServerSoftPLC
                 }
                 catch (Exception dbEx)
                 {
-                    StatusChanged?.Invoke(this, $"Warning: Failed to save updated variable to database: {dbEx.Message}");
+                    Report($"Warning: Failed to save updated variable to database: {dbEx.Message}", dbEx);
                 }
 
                 string changes = BuildChangesSummary(oldName, newName, oldDataType, newDataType, oldOffset, newOffset);
-                StatusChanged?.Invoke(this, $"Variable '{newName}' updated successfully in DB{dbNumber}{changes}");
+                Report($"Variable '{newName}' updated successfully in DB{dbNumber}{changes}");
                 return true;
             }
             catch (Exception ex)
             {
-                StatusChanged?.Invoke(this, $"Error updating variable: {ex.Message}");
+                Report($"Error updating variable: {ex.Message}", ex);
                 return false;
             }
         }
@@ -944,14 +1111,14 @@ namespace SnapServerSoftPLC
                 var dataBlock = GetDataBlock(dbNumber);
                 if (dataBlock == null)
                 {
-                    StatusChanged?.Invoke(this, $"Data Block DB{dbNumber} does not exist");
+                    Report($"Data Block DB{dbNumber} does not exist");
                     return false;
                 }
 
                 var variable = dataBlock.Variables.Find(v => v.Name == variableName);
                 if (variable == null)
                 {
-                    StatusChanged?.Invoke(this, $"Variable '{variableName}' not found in DB{dbNumber}");
+                    Report($"Variable '{variableName}' not found in DB{dbNumber}");
                     return false;
                 }
 
@@ -967,15 +1134,15 @@ namespace SnapServerSoftPLC
                 }
                 catch (Exception dbEx)
                 {
-                    StatusChanged?.Invoke(this, $"Warning: Failed to save changes to database: {dbEx.Message}");
+                    Report($"Warning: Failed to save changes to database: {dbEx.Message}", dbEx);
                 }
 
-                StatusChanged?.Invoke(this, $"Variable '{variableName}' deleted from DB{dbNumber}");
+                Report($"Variable '{variableName}' deleted from DB{dbNumber}");
                 return true;
             }
             catch (Exception ex)
             {
-                StatusChanged?.Invoke(this, $"Error deleting variable: {ex.Message}");
+                Report($"Error deleting variable: {ex.Message}", ex);
                 return false;
             }
         }
@@ -988,7 +1155,7 @@ namespace SnapServerSoftPLC
                 var dataBlock = GetDataBlock(dbNumber);
                 if (dataBlock == null)
                 {
-                    StatusChanged?.Invoke(this, $"Data Block DB{dbNumber} does not exist");
+                    Report($"Data Block DB{dbNumber} does not exist");
                     return false;
                 }
 
@@ -1003,7 +1170,7 @@ namespace SnapServerSoftPLC
 
                 if (maxOffset > newSize)
                 {
-                    StatusChanged?.Invoke(this, $"Cannot resize DB{dbNumber}: Variables extend beyond new size {newSize}");
+                    Report($"Cannot resize DB{dbNumber}: Variables extend beyond new size {newSize}");
                     return false;
                 }
 
@@ -1022,7 +1189,7 @@ namespace SnapServerSoftPLC
                     // The simulation must not write while the memory is being swapped
                     lock (syncRoot)
                     {
-                        if (wasRegistered && isRunning)
+                        if (wasRegistered)
                         {
                             // Unregister old
                             server.UnregisterArea(S7Server.srvAreaDB, dbNumber);
@@ -1038,7 +1205,7 @@ namespace SnapServerSoftPLC
                         Array.Copy(oldData, dataBlock.Data, copyLength);
 
                         // Re-register if it was registered
-                        if (wasRegistered && isRunning)
+                        if (wasRegistered)
                         {
                             byte[] dataArray = dataBlock.Data;
                             result = server.RegisterArea(S7Server.srvAreaDB, dbNumber, ref dataArray, dataBlock.Data.Length);
@@ -1048,7 +1215,7 @@ namespace SnapServerSoftPLC
 
                     if (result != 0)
                     {
-                        StatusChanged?.Invoke(this, $"Warning: Failed to re-register DB{dbNumber} after resize: {server.ErrorText(result)}");
+                        Report($"Warning: Failed to re-register DB{dbNumber} after resize: {server.ErrorText(result)}");
                     }
                 }
 
@@ -1059,15 +1226,15 @@ namespace SnapServerSoftPLC
                 }
                 catch (Exception dbEx)
                 {
-                    StatusChanged?.Invoke(this, $"Warning: Failed to save updated data block to database: {dbEx.Message}");
+                    Report($"Warning: Failed to save updated data block to database: {dbEx.Message}", dbEx);
                 }
 
-                StatusChanged?.Invoke(this, $"Data Block DB{dbNumber} updated successfully");
+                Report($"Data Block DB{dbNumber} updated successfully");
                 return true;
             }
             catch (Exception ex)
             {
-                StatusChanged?.Invoke(this, $"Error updating data block: {ex.Message}");
+                Report($"Error updating data block: {ex.Message}", ex);
                 return false;
             }
         }
@@ -1079,13 +1246,13 @@ namespace SnapServerSoftPLC
                 var sourceBlock = GetDataBlock(sourceDbNumber);
                 if (sourceBlock == null)
                 {
-                    StatusChanged?.Invoke(this, $"Source Data Block DB{sourceDbNumber} does not exist");
+                    Report($"Source Data Block DB{sourceDbNumber} does not exist");
                     return false;
                 }
 
                 if (dataBlocks.ContainsKey(targetDbNumber))
                 {
-                    StatusChanged?.Invoke(this, $"Target Data Block DB{targetDbNumber} already exists");
+                    Report($"Target Data Block DB{targetDbNumber} already exists");
                     return false;
                 }
 
@@ -1133,11 +1300,11 @@ namespace SnapServerSoftPLC
                     if (result == 0)
                     {
                         targetBlock.IsRegistered = true;
-                        StatusChanged?.Invoke(this, $"Data Block DB{targetDbNumber} registered with server");
+                        Report($"Data Block DB{targetDbNumber} registered with server");
                     }
                     else
                     {
-                        StatusChanged?.Invoke(this, $"Warning: Failed to register copied DB{targetDbNumber}: {server.ErrorText(result)}");
+                        Report($"Warning: Failed to register copied DB{targetDbNumber}: {server.ErrorText(result)}");
                     }
                 }
 
@@ -1148,15 +1315,15 @@ namespace SnapServerSoftPLC
                 }
                 catch (Exception dbEx)
                 {
-                    StatusChanged?.Invoke(this, $"Warning: Failed to save copied data block to database: {dbEx.Message}");
+                    Report($"Warning: Failed to save copied data block to database: {dbEx.Message}", dbEx);
                 }
 
-                StatusChanged?.Invoke(this, $"Data Block DB{sourceDbNumber} copied to DB{targetDbNumber} successfully");
+                Report($"Data Block DB{sourceDbNumber} copied to DB{targetDbNumber} successfully");
                 return true;
             }
             catch (Exception ex)
             {
-                StatusChanged?.Invoke(this, $"Error copying data block: {ex.Message}");
+                Report($"Error copying data block: {ex.Message}", ex);
                 return false;
             }
         }
@@ -1177,47 +1344,77 @@ namespace SnapServerSoftPLC
             };
         }
 
+        /// <summary>
+        /// Called by snap7 on its own native threads (listener and client workers).
+        /// It must never throw — an exception here terminates the process — and never block:
+        /// waiting for the UI here deadlocks server.Stop(), which waits for these threads.
+        /// </summary>
         private void OnServerEvent(IntPtr usrPtr, ref Snap7.S7Server.USrvEvent serverEvent, int size)
         {
             try
             {
-                // Convert timestamp from platform-dependent IntPtr to DateTime
-                DateTime eventTime = server.EvtTimeToDateTime(serverEvent.EvtTime);
-
-                // Handle connection events
-                if (serverEvent.EvtCode == Snap7.S7Server.evcClientAdded)
-                {
-                    StatusChanged?.Invoke(this, $"[{eventTime:HH:mm:ss}] New client connected");
-                }
-                else if (serverEvent.EvtCode == Snap7.S7Server.evcClientRejected)
-                {
-                    StatusChanged?.Invoke(this, $"[{eventTime:HH:mm:ss}] Client connection rejected by server");
-                }
-                else if (serverEvent.EvtCode == Snap7.S7Server.evcClientDisconnected)
-                {
-                    StatusChanged?.Invoke(this, $"[{eventTime:HH:mm:ss}] Client disconnected");
-                }
-                else if (serverEvent.EvtCode == Snap7.S7Server.evcClientException)
-                {
-                    StatusChanged?.Invoke(this, $"[{eventTime:HH:mm:ss}] Client exception occurred");
-                }
-                else if (serverEvent.EvtCode == Snap7.S7Server.evcServerStarted)
-                {
-                    StatusChanged?.Invoke(this, $"[{eventTime:HH:mm:ss}] Server started event");
-                }
-                else if (serverEvent.EvtCode == Snap7.S7Server.evcServerStopped)
-                {
-                    StatusChanged?.Invoke(this, $"[{eventTime:HH:mm:ss}] Server stopped event");
-                }
+                // Per-request (Debug) events only arrive when Debug logging enabled them (see EventMask).
+                var (level, text) = DescribeServerEvent(serverEvent);
+                serverLog.Log(level, "{ServerEvent}", text);
+                if (level > LogLevel.Debug)
+                    RaiseStatusChanged(text);
             }
             catch (Exception ex)
             {
-                StatusChanged?.Invoke(this, $"Error in server event handler: {ex.Message}");
+                try { serverLog.LogError(ex, "Error while handling a server event"); } catch { }
+            }
+        }
+
+        private static (LogLevel Level, string Text) DescribeServerEvent(Snap7.S7Server.USrvEvent e)
+        {
+            string address = FormatAddress(e.EvtSender);
+            uint code = e.EvtCode;
+
+            if (code == S7Server.evcServerStarted)
+                return (LogLevel.Information, address == "0.0.0.0" ? "Server started" : $"Server started on {address}");
+            if (code == S7Server.evcServerStopped)
+                return (LogLevel.Information, "Server stopped");
+            if (code == S7Server.evcListenerCannotStart)
+                return (LogLevel.Error, $"Server could not start listening (code {e.EvtRetCode}) - is the port in use?");
+            if (code == S7Server.evcClientAdded)
+                return (LogLevel.Information, $"Client {address} connected");
+            if (code == S7Server.evcClientDisconnected)
+                return (LogLevel.Information, $"Client {address} disconnected");
+            if (code == S7Server.evcClientRejected)
+                return (LogLevel.Warning, $"Client {address} rejected by the server");
+            if (code == S7Server.evcClientNoRoom)
+                return (LogLevel.Warning, $"Client {address} rejected: no free connection slot");
+            if (code == S7Server.evcClientException)
+                return (LogLevel.Warning, $"Client {address}: connection error");
+            if (code == S7Server.evcClientTerminated)
+                return (LogLevel.Warning, $"Client {address}: connection terminated by the server");
+            if (code == S7Server.evcClientsDropped)
+                return (LogLevel.Warning, "Clients dropped by the server");
+
+            return (LogLevel.Debug,
+                $"Server event 0x{code:X8} from {address} (ret {e.EvtRetCode}, params {e.EvtParam1}, {e.EvtParam2}, {e.EvtParam3}, {e.EvtParam4})");
+        }
+
+        /// <summary>snap7 reports addresses as the raw IPv4 value (network byte order in memory).</summary>
+        private static string FormatAddress(int sender)
+        {
+            try
+            {
+                return new IPAddress(unchecked((uint)sender)).ToString();
+            }
+            catch
+            {
+                return sender.ToString();
             }
         }
 
         public void Dispose()
         {
+            if (disposed) return;
+            disposed = true;
+
+            // Order matters: stop producers, save, stop the server, unregister areas (StopPLC),
+            // and only then destroy the native server.
             if (isRunning)
                 StopPLC();
             simulation.Dispose();
@@ -1226,8 +1423,26 @@ namespace SnapServerSoftPLC
             // Save configuration before disposing
             SaveConfiguration();
             database?.Dispose();
-            
-            // S7Server has destructor that calls Srv_Destroy, no explicit Dispose needed
+
+            if (!isRunning)
+            {
+                try
+                {
+                    server.Dispose(); // stops snap7's threads, then unpins the area buffers
+                }
+                catch (Exception ex)
+                {
+                    log.LogWarning(ex, "Could not destroy the native S7 server");
+                }
+            }
+            else
+            {
+                // It did not stop in time; destroying it now could block too. The process is exiting anyway.
+                log.LogWarning("Skipping native S7 server teardown because it did not stop");
+            }
+
+            // The callback must stay alive until the native server is gone.
+            GC.KeepAlive(serverEventCallback);
         }
     }
 

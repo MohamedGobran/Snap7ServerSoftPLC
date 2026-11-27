@@ -73,6 +73,9 @@ Snap7Server/
 - Testing strategies and validation
 - Contributing guidelines and code standards
 
+### 🗺️ Specs and Roadmap
+**[Spec-driven development](specs/README.md)**: every feature is studied, planned and approved before its spec, PRD and tasks are written. Current status of all features: **[TRACKING.md](specs/TRACKING.md)**.
+
 ## 🚀 Quick Start
 
 ### Prerequisites
