@@ -38,6 +38,7 @@ namespace SnapServerSoftPLC
             TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
             LogStartupBanner();
+            NativeLibraryCheck.Run(log);
             SessionMarker.Begin(log, Version);
 
             bool closedNormally = false;
@@ -142,7 +143,7 @@ namespace SnapServerSoftPLC
                     ? $"Details were written to the log in:\n{AppLog.LogDirectory}"
                     : $"File logging was not available ({AppLog.InitializationError}).";
                 MessageBox.Show(
-                    $"Snap7 Soft PLC could not continue:\n\n{ex.GetType().Name}: {ex.Message}\n\n{where}",
+                    $"Snap7 Soft PLC could not continue:\n\n{ex.GetType().Name}: {ex.Message}{NativeLibraryCheck.Hint}\n\n{where}",
                     "Snap7 Soft PLC - Fatal error", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             catch

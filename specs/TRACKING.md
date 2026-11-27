@@ -46,3 +46,4 @@ _Last updated: 2026-11-27_
 | 2026-11-27 | F001 | Approved; spec, PRD and tasks written; T-01–T-13 done; my verification done (GC stress, clients, Stop/Start, resize, close, crash trail, publish); owner checklist open |
 | 2026-11-27 | F002 | Approved with changes; plan updated; F003–F011 registered |
 | 2026-11-27 | F001 | Committed on `feature/F001-stability-logging` together with `specs/` (publish profile force-added) |
+| 2026-11-27 | F001 | Owner found the published app still crashing on another PC (stale x86 `e_sqlite3.dll`); T-15 fixes the publish (always copy native DLLs, folder cleanup that also works in VS) and adds a startup native-DLL check |

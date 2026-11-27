@@ -24,6 +24,7 @@
 | T-12 | Publish profile: Release + empty the folder first | FR-15 | Profile updated; old files removed by VS and CLI publish | ☑ Done |
 | T-13 | User guide: logs, troubleshooting, diagnostics switches, publishing | Release criteria | Section added | ☑ Done |
 | T-14 | Verification run and results | All | Verification table filled in | ◐ Mine done; owner items open (see below) |
+| T-15 | Fix: VS publish still shipped an x86 `e_sqlite3.dll` (found by the owner on another PC) — always copy native assets, cwd-independent folder cleanup in `Directory.Build.targets`, startup native-DLL check | FR-15, FR-7 | Publish over a stale x86 DLL yields x64; startup names a wrong DLL | ☑ Done (runtime check not run here, see FR-15) |
 
 Status values: ☐ Todo · ◐ In progress · ☑ Done · ⊘ Blocked (say why)
 
@@ -51,7 +52,8 @@ Status values: ☐ Todo · ◐ In progress · ☑ Done · ⊘ Blocked (say why)
 | FR-12 | Client wrote `DE AD BE EF`, then Stop → resize → Start, then read | ✅ Bytes kept. The DB had no variables at that offset; the "values written only at load" rule was code-reviewed | 2026-11-27 |
 | FR-13 | Launched with working folder ≠ exe folder | ✅ DB next to the exe used. The legacy "DB only in working folder" case was not tested | 2026-11-27 |
 | FR-14 | — | ◐ Not tested (fallback code reviewed) | — |
-| FR-15 | `dotnet publish -p:PublishProfile=FolderProfile` into `bin\publish-test\` seeded with a stale file, and into a folder outside `bin\` | ✅ Release, all x64; stale file removed inside `bin\`, guard left the outside folder alone. Published exe not launched | 2026-11-27 |
+| FR-15 | **First round:** CLI publish into `bin\publish-test\` seeded with a stale file, and into a folder outside `bin\` | ✅ at the time: Release, all x64; stale file removed. ❌ Later, the owner's Visual Studio publish still shipped the x86 `e_sqlite3.dll` (FTL `BadImageFormatException` on another PC) → T-15 | 2026-11-27 |
+| FR-15 (after T-15) | (A) Publish over a folder seeded with the stale x86 `e_sqlite3.dll` (same timestamp), emptying turned **off**. (B) Publish into the real `bin\publish` from a different current directory (`C:\`), as Visual Studio does | ✅ (A) e_sqlite3.dll replaced by x64 through always-copy alone. ✅ (B) 290 stale files removed; output all x64 (exe, e_sqlite3, snap7, hostfxr, coreclr); no config or log files in the folder. ⊘ Running the published exe and the startup self-check: blocked by Smart App Control on this PC | 2026-11-27 |
 | FR-16 | `SNAP7SOFTPLC_GC_STRESS=1` | ✅ Warning logged, GCs forced. `LOG_LEVEL=Debug` not tried | 2026-11-27 |
 | NFR-3 | 8 h soak | ☐ **Owner** — see checklist below | |
 
@@ -64,13 +66,16 @@ Status values: ☐ Todo · ◐ In progress · ☑ Done · ⊘ Blocked (say why)
    - Expected before the fix: the process ends; the Visual Studio Output window shows exit code `0x80131623` or `0xC0000005`.
    - My attempt to run the old build was blocked by Smart App Control.
 3. **Overnight soak (NFR-3):** leave it running with a polling client. Next morning, compare the first and last *Health* lines: working set and handles should be flat.
+4. **Deployment (T-15):**
+   - Copy the new `bin\publish` to the other PC, replacing the old folder. Keep its `plc_config.db` if it holds a configuration you want.
+   - Start it. The log should show no FTL entry, and no "Native library mismatch" error.
 
 ## Notes
 - **Smart App Control.**
   - The new build ran from a copied folder, but a separately built copy of the pre-fix code was blocked.
   - I did not work around the policy, so the before/after crash comparison is still open (owner checklist item 2).
 - **Two instances can listen on the same port.** snap7 let a second instance start on the port already in use. The new marker check logs a warning; a real single-instance guard is planned for the WPF shell (F004).
-- **CLI publish ignores `DeleteExistingFiles`**, so an explicit `EmptyPublishFolder` target was added to the profile. It only empties a folder inside the project's `bin\`. This is a small addition to spec S-11.
+- **Stale native DLL in publishes (T-15).** CLI publish ignores `DeleteExistingFiles`, and the first cleanup target (in the profile) did not run under Visual Studio. The real trap is the SDK's "copy only if newer" rule combined with the SQLite package's identical x86/x64 timestamps. The safeguards now live in `Directory.Build.targets`, with a startup check in the app. Spec S-11 is revised accordingly.
 - **The publish profile is gitignored** (`.gitignore` line 187: `*.pubxml`). The S-11 fix only reaches other machines if `FolderProfile.pubxml` is force-added (`git add -f`).
 - **Messages before the window exists.** Messages raised before the window subscribes (configuration loaded, auto-start) appear only in the log file, not in the log panel. This was already the case before; left as is.
 - **Known advisory (pre-existing).** NuGet reports a high-severity advisory for `SQLitePCLRaw.lib.e_sqlite3` 2.1.10, which comes in through `Microsoft.Data.Sqlite` 9.0.0. Upgrading is a separate change.

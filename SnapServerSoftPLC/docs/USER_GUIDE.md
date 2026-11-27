@@ -437,7 +437,12 @@ If the crash was an error the app could record, a message box also shows the err
 | `SNAP7SOFTPLC_LOG_LEVEL=Debug` | More detail, including every client request (large logs; for troubleshooting only) |
 | `SNAP7SOFTPLC_GC_STRESS=1` | Forces a garbage collection every second. Used to verify stability fixes; not for normal use |
 
-**Publishing a build.** Use the *FolderProfile* publish profile (Visual Studio *Publish*, or `dotnet publish -p:PublishProfile=FolderProfile`). It publishes a 64-bit Release build and empties `bin\publish\` first. Leftover files from an older publish (for example, a 32-bit `e_sqlite3.dll`) made the published app close at startup.
+**Publishing a build.** Use the *FolderProfile* publish profile (Visual Studio *Publish*, or `dotnet publish -p:PublishProfile=FolderProfile`).
+- It produces a 64-bit Release build in `bin\publish\`.
+- Every publish empties that folder first and always copies the native DLLs. A 32-bit `e_sqlite3.dll` left over from an older publish used to make the published app close at startup.
+- To install on another PC, **replace the whole folder** rather than copying over an old one. Keep `plc_config.db` if it holds a configuration you want.
+
+If a DLL next to the exe is built for the wrong architecture, the app now says so at startup, in the log and in the error message, for example *"e_sqlite3.dll is built for X86, but the app runs as X64"*. Publish again and replace the folder.
 
 ### Log Analysis
 **Success Messages:**

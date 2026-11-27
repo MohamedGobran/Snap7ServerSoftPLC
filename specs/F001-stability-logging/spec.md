@@ -203,7 +203,12 @@ Program.Main
 
 ### S-11 Publishing (`Properties/PublishProfiles/FolderProfile.pubxml`)
 - `Configuration=Release`, `DeleteExistingFiles=true`. The profile stays win-x64 self-contained.
-- *Added during development:* `dotnet publish` from the command line ignores `DeleteExistingFiles`. A `EmptyPublishFolder` target (before `PrepareForPublish`) therefore deletes the files in the publish folder, but only when that folder is inside the project's `bin\`.
+- *Revised after a failed deployment (2026-11-27):*
+  - **Cause.** A Visual Studio publish still shipped a 32-bit `e_sqlite3.dll`. The SDK copies a file to the publish folder only when the source is newer than the file already there. The SQLite package's x86 and x64 builds have identical timestamps, so a stale x86 copy is never replaced. Neither `DeleteExistingFiles` nor the earlier profile-only cleanup target emptied the folder under Visual Studio.
+  - **Fix, in `SnapServerSoftPLC/Directory.Build.targets`** (applies to every publish, from VS and the CLI):
+    1. `AlwaysCopyNativeAssetsOnPublish` marks native assets `CopyToPublishDirectory=Always`, so they are copied regardless of timestamps.
+    2. `EmptyPublishFolder` runs before `PrepareForPublish`. It resolves paths with `MSBuild::NormalizeDirectory` against the project folder, not the current directory, and only empties a folder inside the project's `bin\`. It can be turned off with `EmptyPublishFolderOnPublish=false`.
+  - **Startup self-check (`Diagnostics/NativeLibraryCheck.cs`).** At startup the app reads the PE machine type of `snap7.dll` and `e_sqlite3.dll` next to the exe. A mismatch with the process architecture is logged as an Error naming the file, and is added to the fatal-error dialog with the instruction to republish.
 
 ## 4. Data
 - **No schema change.** `DataBlocks.IsRegistered` keeps being written. It now always saves as false after a stop, which matches what it means; load already ignores it.

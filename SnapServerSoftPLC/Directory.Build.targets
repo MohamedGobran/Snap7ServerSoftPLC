@@ -1,0 +1,44 @@
+<Project>
+  <!--
+    Publish safeguards (specs/F001-stability-logging, S-11).
+
+    A published app crashed at startup with BadImageFormatException because bin\publish kept a 32-bit
+    e_sqlite3.dll from an earlier win-x86 publish. The SDK copies a file to the publish folder only when
+    the source is newer than the file already there, and the SQLite package ships its x86 and x64
+    e_sqlite3.dll with identical timestamps, so the stale x86 copy was never replaced.
+  -->
+
+  <!-- 1. Native libraries are copied on every publish, whatever is already in the folder. -->
+  <Target Name="AlwaysCopyNativeAssetsOnPublish" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Condition="'%(ResolvedFileToPublish.AssetType)' == 'native'">
+        <CopyToPublishDirectory>Always</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+
+  <!-- 2. Publish into an empty folder, so files from older publishes never linger.
+          Paths are resolved against the project folder (not the current directory, which differs in
+          Visual Studio), and only a folder inside this project's bin\ is ever emptied.
+          Set EmptyPublishFolderOnPublish=false to keep existing files. -->
+  <PropertyGroup>
+    <EmptyPublishFolderOnPublish Condition="'$(EmptyPublishFolderOnPublish)' == ''">true</EmptyPublishFolderOnPublish>
+  </PropertyGroup>
+
+  <Target Name="EmptyPublishFolder" BeforeTargets="PrepareForPublish"
+          Condition="'$(EmptyPublishFolderOnPublish)' == 'true' and '$(PublishDir)' != ''">
+    <PropertyGroup>
+      <_PublishFolderFull>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(PublishDir)'))</_PublishFolderFull>
+      <_ProjectBinFull>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', 'bin'))</_ProjectBinFull>
+      <_PublishFolderInsideBin>$(_PublishFolderFull.ToLowerInvariant().StartsWith($(_ProjectBinFull.ToLowerInvariant())))</_PublishFolderInsideBin>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_PublishFolderInsideBin)' == 'true'">
+      <_StalePublishFile Include="$(_PublishFolderFull)**\*" />
+    </ItemGroup>
+    <Delete Files="@(_StalePublishFile)" Condition="'$(_PublishFolderInsideBin)' == 'true'" />
+    <Message Importance="high" Condition="'$(_PublishFolderInsideBin)' == 'true'"
+             Text="Emptied publish folder $(_PublishFolderFull) (@(_StalePublishFile->Count()) old file(s) removed)" />
+    <Message Importance="high" Condition="'$(_PublishFolderInsideBin)' != 'true'"
+             Text="Publish folder $(_PublishFolderFull) is outside $(_ProjectBinFull); existing files are kept" />
+  </Target>
+</Project>
