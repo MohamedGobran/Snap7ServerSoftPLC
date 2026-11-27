@@ -62,6 +62,9 @@ namespace SnapServerSoftPLC
 
             plcManager = new PLCManager();
             plcManager.StatusReported += PLCManager_StatusReported;
+            // Messages raised while the manager was being created (configuration load, auto-start) - F015
+            foreach (var early in plcManager.TakeEarlyReports())
+                pendingStatus.Enqueue(new LogEntry(early.Time, early.Level, early.Message));
             plcManager.DataBlocksChanged += PLCManager_DataBlocksChanged;
             healthMonitor = new HealthMonitor(AppLog.CreateLogger("Health"), plcManager.GetHealthSummary, TimeSpan.FromSeconds(60));
 
@@ -74,7 +77,7 @@ namespace SnapServerSoftPLC
 
         private void PLCManager_StatusReported(object? sender, StatusReport report)
         {
-            Enqueue(new LogEntry(DateTime.Now, report.Level, report.Message));
+            Enqueue(new LogEntry(report.Time, report.Level, report.Message));
         }
 
         private void Enqueue(LogEntry entry)

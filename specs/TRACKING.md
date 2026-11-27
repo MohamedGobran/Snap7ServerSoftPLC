@@ -13,7 +13,8 @@ _Last updated: 2026-11-27_
 | [F002](F002-wpf-redesign/) | WPF redesign (programme) | **Approved** — roadmap active | [✓](F002-wpf-redesign/study.md) | [✓](F002-wpf-redesign/plan.md) | n/a | n/a | n/a | F003 study after F001 is done |
 | [F014](F014-icons-and-status/) | Professional icons and status visuals | **Verifying** | [✓](F014-icons-and-status/study.md) | [✓](F014-icons-and-status/plan.md) | [✓](F014-icons-and-status/spec.md) | [✓](F014-icons-and-status/prd.md) | [✓](F014-icons-and-status/tasks.md) | Owner: 125 %/150 % scaling and the Windows 10 PC; then Gate C |
 | [F013](F013-reset-simulated-values/) | Reset simulated values (one or many variables) | **Verifying** | [✓](F013-reset-simulated-values/study.md) | [✓](F013-reset-simulated-values/plan.md) | [✓](F013-reset-simulated-values/spec.md) | [✓](F013-reset-simulated-values/prd.md) | [✓](F013-reset-simulated-values/tasks.md) | Owner checklist in tasks.md; then Gate C |
-| [F012](F012-resizable-main-window/) | Resizable main window (WinForms) | **Verifying** | [✓](F012-resizable-main-window/study.md) | [✓](F012-resizable-main-window/plan.md) | [✓](F012-resizable-main-window/spec.md) | [✓](F012-resizable-main-window/prd.md) | [✓](F012-resizable-main-window/tasks.md) | Owner checklist in tasks.md (Smart App Control blocked my run); then Gate C |
+| [F012](F012-resizable-main-window/) | Resizable main window (WinForms) | **Verifying** | [✓](F012-resizable-main-window/study.md) | [✓](F012-resizable-main-window/plan.md) | [✓](F012-resizable-main-window/spec.md) | [✓](F012-resizable-main-window/prd.md) | [✓](F012-resizable-main-window/tasks.md) | Owner checklist in tasks.md; then Gate C |
+| [F015](F015-hardening/) | Hardening: SQLite security update, startup messages in the log panel, one copy per folder, port check | **Done** (verified) | [✓](F015-hardening/study.md) | [✓](F015-hardening/plan.md) | [✓](F015-hardening/spec.md) | [✓](F015-hardening/prd.md) | [✓](F015-hardening/tasks.md) | — |
 
 ## Roadmap (approved with F002 on 2026-11-27)
 
@@ -42,6 +43,8 @@ _Last updated: 2026-11-27_
 | 2026-11-27 | F013 | B | Ready | (completeness check) | Spec, PRD and tasks traced; within the approved plan |
 | 2026-11-27 | F014 | A | Approved as recommended | Mohamed Gobran | D1 Windows icon font · D2 available action filled · D3 all status visuals · D4 formatted values and S7 addresses |
 | 2026-11-27 | F014 | B | Ready | (completeness check) | Spec, PRD and tasks traced; within the approved plan |
+| 2026-11-27 | F015 | A | Approved by owner request ("fix these") | Mohamed Gobran | D1 one copy per folder + port check · D2 activate the running window quietly · D3 upgrade the direct SQLite package |
+| 2026-11-27 | F015 | C | Verified | (verification) | FR-1–FR-6 passed in isolated test copies |
 
 ## History
 
@@ -67,3 +70,6 @@ _Last updated: 2026-11-27_
 | 2026-11-27 | F012 | Owner change: the owner's window (1456 × 649, Data Blocks ≈ 40 %, log 160 px) is the default arrangement; shrinks to fit smaller screens |
 | 2026-11-27 | F014 | Fix T-09: leftover badges in the Data Blocks list after widening |
 | 2026-11-27 | — | Fix (owner report): *Add Group of Variables* buttons were cut off (outer size used as client size) → client area 652 × 576; BitAware Add/Edit Variable hint label ran 6 px past the edge. All dialogs checked: every control now fits |
+| 2026-11-27 | — | Target .NET 10 in both projects (committed) |
+| 2026-11-27 | F015 | Registered and built (owner request): Microsoft.Data.Sqlite 9.0.0 → 11.0.0 (advisory fixed, audit clean), early startup messages shown in the log panel, single instance per folder, port-in-use check; all requirements verified |
+| 2026-11-27 | — | Docs sweep: README rewritten (.NET 10, real layout, features); Developer Guide rewritten (architecture, threading rules, schema, API, testing, deployment); User Guide installation, window layout and troubleshooting updated |

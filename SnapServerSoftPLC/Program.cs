@@ -32,6 +32,17 @@ namespace SnapServerSoftPLC
             AppLog.Initialize();
             log = AppLog.CreateLogger("App");
 
+            // One copy per app folder (shared config, logs and layout) - F015.
+            // Checked before the session marker, so a second start is never reported as a crash.
+            if (!SingleInstance.TryAcquire())
+            {
+                bool activated = SingleInstance.ActivateExisting();
+                log.LogInformation("Another instance is already running from this folder; {Action} (PID {Pid} exits)",
+                    activated ? "switched to it" : "it could not be brought to the front", Environment.ProcessId);
+                AppLog.Shutdown();
+                return;
+            }
+
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
             Application.ThreadException += OnUiThreadException;
             AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;

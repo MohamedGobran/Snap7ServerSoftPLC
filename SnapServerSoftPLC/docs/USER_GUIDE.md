@@ -34,20 +34,15 @@ The Snap7 Soft PLC Server is a Windows desktop application that emulates a Sieme
 ## Installation
 
 ### Prerequisites
-- Windows 10/11 (64-bit recommended)
-- .NET 9.0 Runtime
-- Administrative privileges (for network access)
+- Windows 10/11, 64-bit.
+- A published build is self-contained and needs nothing else. A framework-dependent build needs the .NET 10 Desktop Runtime.
+- No administrator rights are needed.
 
 ### Steps
-1. **Download** the application executable
-2. **Extract** to desired folder (e.g., `C:\Program Files\Snap7SoftPLC\`)
-3. **Download Snap7 Library**:
-   - Visit https://sourceforge.net/projects/snap7/
-   - Download latest version (e.g., `snap7-full-1.4.2.7z`)
-   - Extract and copy `snap7.dll` (64-bit) from `build\bin\win64\` to application folder
-4. **Configure Windows Firewall**:
-   - Allow application through firewall
-   - Ensure port 102 is open for TCP connections
+1. **Copy the published folder** (from `bin\publish\`) to a folder you can write to, for example `C:\Tools\Snap7SoftPLC\`. The database, logs and window layout are kept next to the exe, so avoid Program Files.
+2. `snap7.dll` (64-bit) is already included; nothing has to be downloaded.
+3. **Windows Firewall:** for clients on other PCs, allow the app (or TCP port 102, or the port you set) when Windows asks, or add an inbound rule.
+4. **Smart App Control (Windows 11):** if Windows blocks the app as unsigned, see [Troubleshooting](#troubleshooting).
 
 ---
 
@@ -77,24 +72,22 @@ The Snap7 Soft PLC Server is a Windows desktop application that emulates a Sieme
 ### Main Window Layout
 
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│ [Start PLC] [Stop PLC]    │ Server Status                           │
-│                           │ Status: Running ● Clients: 2           │
-├───────────────────────────┼─────────────────────────────────────────┤
-│ Data Blocks               │ Variables                               │
-│ ┌─────────────────────────┐ │ ┌─────────────────────────────────────┐ │
-│ │ DB100 - Motors [1024] ✓ │ │ │ Name     │Type │Offset│Value│Comment│ │
-│ │ DB200 - Sensors [512] ✓ │ │ │ MotorStart│BOOL │  0   │false│Start  │ │
-│ │ DB300 - Outputs [256] ✓ │ │ │ MotorSpeed│REAL │  4   │ 0.0 │RPM    │ │
-│ └─────────────────────────┘ │ └─────────────────────────────────────┘ │
-│ [Add DB][Remove][Edit][Copy] │ [Add Var][Update][Edit][Delete]         │
-├─────────────────────────────┴─────────────────────────────────────────┤
-│ Log                                                                   │
-│ [19:34:00] PLC Started Successfully                                   │
-│ [19:34:24] Data Block DB100 registered successfully                  │
-│ [19:35:15] Client connected from 192.168.1.50                       │
-└─────────────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ [▶ Start PLC] [■ Stop PLC] [⚙ Network Config]   ● Running │ 0.0.0.0:102 │ 👥 2 │ ∿ 4 │
+├──────────────────────────────┬───────────────────────────────────────────────┤
+│ Data Blocks                  │ Variables                                     │
+│ DB100  Motors   1024 B  [Online][Sim]│ Name │Type│Address│Value│Sim│Comment    │
+│ DB200  Sensors   512 B  [Online]     │ MotorStart │BOOL│DBX0.0│False│   │       │
+│ [Add DB][Edit][Copy][Remove]  │ [Add Variable][Add Group][Edit][Set Value]…   │
+│ [Start DB Sim][Stop DB Sim]   │ [Simulation…][Delete]                         │
+├──────────────────────────────┴───────────────────────────────────────────────┤
+│ Log   ⓘ [19:34:00] PLC Started Successfully                                  │
+│       ⓘ [19:35:15] Client connected from 192.168.1.50                        │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ status bar                                               Open log folder     │
+└──────────────────────────────────────────────────────────────────────────────┘
 ```
+(Simplified; button names and badges are described in [Icons and Status](#icons-and-status) and the sections below.)
 
 ### Resizing the Window
 - **Resize or maximize** the window freely. The lists and the log use the extra space; the top bar keeps its size. **Start PLC**, **Stop PLC** and **Network Config** sit side by side; the status strip sits beside them, or below them when the window is narrow.
@@ -431,10 +424,21 @@ client.connect('192.168.1.100', 0, 1)
 
 ### Common Issues
 
-**❌ PLC Won't Start**
-- **Check**: Snap7.dll is in application folder
-- **Verify**: Port 102 not used by another application
-- **Solution**: Use Task Manager to close conflicting applications
+**❌ PLC Won't Start: "port … is already in use by another program"**
+- Another program, often another copy of the soft PLC started from a different folder, already listens on that port.
+- **Solution:** close that program, or choose a different port in **Network Config**. To see which process uses port 102: `Get-NetTCPConnection -LocalPort 102 -State Listen | Select-Object OwningProcess` in PowerShell.
+
+**ℹ The app doesn't open a second window**
+- Only one copy runs per folder. Starting it again brings the running window to the front, and the new start closes by itself (see the log: *"Another instance is already running from this folder"*).
+- To run several soft PLCs, copy the app into separate folders and give each its own port.
+
+**❌ Windows blocks the app ("An Application Control policy has blocked this file")**
+- *Smart App Control* (Windows 11) blocks unsigned programs, including new builds. There is no per-app exception.
+- **Solution:** turn Smart App Control off (Windows Security → App & browser control → Smart App Control), or use a signed build.
+
+**❌ PLC Won't Start (other reasons)**
+- **Check:** the log panel and the log file for the error.
+- **Verify:** `snap7.dll` is in the application folder; the bind address in **Network Config** exists on this PC.
 
 **❌ Clients Can't Connect**
 - **Check**: Windows Firewall settings
@@ -449,7 +453,7 @@ client.connect('192.168.1.100', 0, 1)
 **❌ Database Errors**
 - **Check**: `plc_config.db` file permissions
 - **Verify**: Disk space available
-- **Solution**: Run as administrator or move to user folder
+- **Solution**: Move the app folder to a folder you can write to (not Program Files)
 
 ### Performance Tips
 - 🎯 **Limit data block size** to 8KB or less for best performance
@@ -505,7 +509,7 @@ If a DLL next to the exe is built for the wrong architecture, the app now says s
 - `Warning: Failed to save to database` - Database permission issues
 
 **Error Messages:**
-- `Failed to start PLC: Address already in use` - Port 102 busy
+- `Failed to start PLC: port 102 on 0.0.0.0 is already in use by another program` - Port busy (see Troubleshooting)
 - `Failed to bind to IP address` - Invalid network configuration
 - `Error loading configuration` - Database corruption
 - `Cannot resize DB100: Variables exceed new size` - Size conflict
@@ -520,7 +524,7 @@ If a DLL next to the exe is built for the wrong architecture, the app now says s
 - **Address Validation** - Use bit-aware dialogs for conflict detection
 - **Network Configuration Tool** - Test binding before applying settings
 - **Database Tool** - Use DB Browser to inspect saved configuration
-- **Network Tools** - Use `netstat -an | find "102"` to check port usage
+- **Network Tools** - Use `netstat -ano | findstr :102` to check port usage and the owning process ID
 - **Windows Event Viewer** - Check for system-level errors
 
 ---

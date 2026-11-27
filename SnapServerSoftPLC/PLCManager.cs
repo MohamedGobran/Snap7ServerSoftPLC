@@ -57,6 +57,23 @@ namespace SnapServerSoftPLC
 
         /// <summary>Same messages as <see cref="StatusChanged"/>, with their level (F014: log icons).</summary>
         public event EventHandler<StatusReport>? StatusReported;
+
+        private const int MaxEarlyReports = 200;
+        private readonly List<StatusReport> earlyReports = new();
+
+        /// <summary>
+        /// Status reports raised before anyone subscribed to <see cref="StatusReported"/> (configuration
+        /// load, auto-start). Returns them once, oldest first, with their original times.
+        /// </summary>
+        public IReadOnlyList<StatusReport> TakeEarlyReports()
+        {
+            lock (earlyReports)
+            {
+                var reports = earlyReports.ToList();
+                earlyReports.Clear();
+                return reports;
+            }
+        }
         public event EventHandler<PLCEventArgs>? PLCEvent;
         public event EventHandler? DataBlocksChanged;
 
@@ -133,8 +150,24 @@ namespace SnapServerSoftPLC
         {
             try
             {
+                var report = new StatusReport(message, level);
                 StatusChanged?.Invoke(this, message);
-                StatusReported?.Invoke(this, new StatusReport(message, level));
+                var handler = StatusReported;
+                if (handler != null)
+                {
+                    handler(this, report);
+                }
+                else
+                {
+                    // Nobody listens yet (e.g. configuration load and auto-start run inside the
+                    // constructor, before the window subscribes): keep it for TakeEarlyReports (F015).
+                    lock (earlyReports)
+                    {
+                        earlyReports.Add(report);
+                        if (earlyReports.Count > MaxEarlyReports)
+                            earlyReports.RemoveAt(0);
+                    }
+                }
             }
             catch (Exception ex)
             {
@@ -166,6 +199,14 @@ namespace SnapServerSoftPLC
             {
                 // Get bind address from configuration
                 var (port, autoStart, serverName, bindAddress, rack, slot) = database.GetServerConfig();
+
+                // snap7 can share a port with another listener without complaint; refuse instead (F015).
+                string? portProblem = CheckPortAvailable(bindAddress, port);
+                if (portProblem != null)
+                {
+                    Report($"Failed to start PLC: {portProblem}", LogLevel.Error);
+                    return false;
+                }
 
                 // Areas are registered only while the PLC runs, and before the first client can connect.
                 RegisterLoadedDataBlocks();
@@ -240,6 +281,37 @@ namespace SnapServerSoftPLC
             {
                 Report($"Error stopping PLC: {ex.Message}", ex);
                 return false;
+            }
+        }
+
+        /// <summary>
+        /// Checks that nothing else listens on the configured endpoint. Returns a user message when the
+        /// port is taken, null when it is free (or when the check itself can't decide).
+        /// </summary>
+        private string? CheckPortAvailable(string bindAddress, int port)
+        {
+            var address = bindAddress == "0.0.0.0" || !IPAddress.TryParse(bindAddress, out var parsed)
+                ? IPAddress.Any
+                : parsed;
+            try
+            {
+                var probe = new System.Net.Sockets.TcpListener(address, port) { ExclusiveAddressUse = false };
+                probe.Start();
+                probe.Stop();
+                return null;
+            }
+            catch (System.Net.Sockets.SocketException ex) when (ex.SocketErrorCode is System.Net.Sockets.SocketError.AddressAlreadyInUse
+                                                                 or System.Net.Sockets.SocketError.AccessDenied)
+            {
+                log.LogWarning(ex, "Port check: {Address}:{Port} is in use", bindAddress, port);
+                return $"port {port} on {bindAddress} is already in use by another program (another soft PLC?). " +
+                       "Choose a different port in Network Config.";
+            }
+            catch (Exception ex)
+            {
+                // e.g. the address is not on this PC: let snap7 report its own error
+                log.LogDebug(ex, "Port check skipped for {Address}:{Port}", bindAddress, port);
+                return null;
             }
         }
 
@@ -1543,7 +1615,11 @@ namespace SnapServerSoftPLC
     }
 
     /// <summary>A status message with its level, for the UI log (F014).</summary>
-    public sealed record StatusReport(string Message, LogLevel Level);
+    public sealed record StatusReport(string Message, LogLevel Level)
+    {
+        /// <summary>When the message was raised (kept for messages shown later, F015).</summary>
+        public DateTime Time { get; init; } = DateTime.Now;
+    }
 
     public class PLCEventArgs : EventArgs
     {

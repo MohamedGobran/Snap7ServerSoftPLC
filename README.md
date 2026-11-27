@@ -1,179 +1,110 @@
 # Snap7 Soft PLC Server
 
-A professional Windows desktop application that emulates a Siemens S7 PLC, providing full compatibility with S7 protocol clients for industrial automation development, testing, and simulation.
+A Windows desktop application that emulates a Siemens S7 PLC. S7 clients (HMIs, SCADA, test tools) connect to it over the S7 protocol and read and write data blocks, with no PLC hardware.
 
-![License](https://img.shields.io/badge/license-MIT-blue.svg)
-![Platform](https://img.shields.io/badge/platform-Windows-lightgrey.svg)
-![.NET](https://img.shields.io/badge/.NET-9.0-purple.svg)
+![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-lightgrey.svg)
+![.NET](https://img.shields.io/badge/.NET-10-purple.svg)
 ![Status](https://img.shields.io/badge/status-Active-green.svg)
 
-## 🚀 Overview
+## Overview
 
-The Snap7 Soft PLC Server transforms your Windows computer into a virtual Siemens S7 PLC that can accept connections from industrial automation software, SCADA systems, and development tools like TIA Portal and WinCC. Perfect for testing, development, training, and simulation without requiring physical PLC hardware.
+The soft PLC runs an S7 server (via the native [Snap7](https://snap7.sourceforge.net/) library) and serves the data blocks you define. Values can be **simulated** (counters, random values, waveforms), so clients see realistic, changing process data. Everything is saved in a local SQLite database.
 
-### ✨ Key Features
+### Key features
 
-- **🔧 S7 Server Emulation** - Full compatibility with S7 protocol clients
-- **📊 Advanced Data Block Management** - Create, edit, copy, and manage PLC data blocks
-- **🎯 Bit-Level Addressing** - Precise BOOL variable positioning with intelligent conflict detection
-- **📦 Group Variable Operations** - Mass creation of variables with flexible naming patterns
-- **🌐 Network Configuration** - Advanced network binding and server parameter configuration
-- **💾 Persistent Storage** - SQLite database for reliable configuration persistence
-- **📱 Professional UI** - Intuitive Windows Forms interface with real-time monitoring
-- **⚡ Real-time Validation** - Immediate feedback and error prevention
-- **🔍 Memory Optimization** - Intelligent address suggestions and usage visualization
+- **S7 server:** clients connect with IP, port (default 102) and rack/slot. Bind to all interfaces or one address.
+- **Data blocks and variables:** BOOL (bit addressing), BYTE, WORD, DWORD, INT, DINT, REAL, STRING. Includes group creation, copy, resize and validation against overlaps.
+- **Value simulation:** per variable or for a whole data block (*Start DB Sim*). Modes: counter, random, random walk, sine, triangle, sawtooth, square.
+- **Set / reset values:** for one or many variables, to the simulation's start value or a typed value. The simulation continues from the new value.
+- **Values survive restarts:** simulated values and waveform positions are saved every 5 s and on stop or close.
+- **Stable for long runs:** crash fixes for the native server callbacks. Stopping and closing never freeze.
+- **Diagnostics:**
+  - log files next to the exe (daily, 14 days) and a health line every minute,
+  - a crash trail: the next start tells you if the previous session ended unexpectedly.
+- **Modern window:**
+  - icon buttons and a live status strip (state, endpoint, clients, simulation),
+  - data block badges (online/offline, simulating), S7 addresses (`DBX8.0`, `DBW10`, `DBD0`),
+  - log rows with level icons,
+  - resizable, with splitters, and it remembers its layout.
+- **One copy per folder:** a second start brings the running window to the front. Starting the PLC refuses a port that another program already uses.
 
-## 📁 Solution Structure
+## Repository layout
 
 ```
-Snap7Server/
-├── SnapServerSoftPLC.sln              # Visual Studio solution file
-└── SnapServerSoftPLC/
-    ├── SnapServerSoftPLC/             # Main application project
-    │   ├── Core Components/
-    │   │   ├── PLCManager.cs          # Main business logic controller
-    │   │   ├── PLCDatabase.cs         # SQLite data access layer
-    │   │   ├── PLCDataBlock.cs        # Data models and structures
-    │   │   ├── BitAddressingHelper.cs # Bit-level addressing operations
-    │   │   ├── MemoryManager.cs       # Memory optimization utilities
-    │   │   └── Snap7.cs               # Native Snap7 library wrapper
-    │   ├── UI Components/
-    │   │   ├── Form1.cs               # Main application window
-    │   │   ├── *Dialog.cs             # Various configuration dialogs
-    │   │   ├── BitAware*Dialog.cs     # Advanced bit addressing dialogs
-    │   │   ├── GroupAddVariableDialog.cs  # Group variable creation
-    │   │   └── NetworkConfigDialog.cs     # Network configuration
-    │   ├── docs/                      # 📚 Documentation
-    │   │   ├── USER_GUIDE.md          # Complete user documentation
-    │   │   └── DEVELOPER_GUIDE.md     # Technical developer reference
-    │   └── Native/
-    │       ├── snap7.dll              # Snap7 native library (64-bit)
-    │       └── README.txt             # Native library information
-    └── Shrp7Client/                   # Sample S7 client project
-        └── [Client implementation files]
+Snap7ServerSoftPLC/                     repository root
+├── SnapServerSoftPLC.sln               solution
+├── README.md                           this file
+├── specs/                              spec-driven development: process, tracking, one folder per feature
+├── SnapServerSoftPLC/                  main application (WinForms, net10.0-windows)
+│   ├── Program.cs                      startup: logging, global error handling, single instance
+│   ├── Form1.cs / Form1.Designer.cs    main window
+│   ├── PLCManager.cs                   server control, data blocks, variables, simulation wiring
+│   ├── PLCDataBlock.cs                 data block / variable model and S7 encoding
+│   ├── PLCDatabase.cs                  SQLite persistence
+│   ├── SimulationEngine.cs, VariableSimulation.cs, VariableValueResolver.cs
+│   ├── BitAddressingHelper.cs, MemoryManager.cs
+│   ├── Snap7.cs                        Snap7 .NET wrapper (P/Invoke)
+│   ├── *Dialog.cs                      dialogs (data blocks, variables, group add, simulation, set value, network)
+│   ├── Diagnostics/                    logging, paths, session marker, health monitor, single instance, DLL check
+│   ├── UI/                             icons, colours, button style, value formatting
+│   ├── WindowLayout.cs                 saved window size/splitters
+│   ├── Directory.Build.targets         publish safeguards
+│   ├── snap7.dll, Native/snap7.dll     Snap7 native library (x64, included)
+│   └── docs/                           USER_GUIDE.md, DEVELOPER_GUIDE.md
+└── Shrp7Client/                        sample S7 client (WinForms, Sharp7)
 ```
 
-## 📖 Documentation
+## Documentation
 
-### 📋 For Users
-**[📖 User Guide](SnapServerSoftPLC/SnapServerSoftPLC/docs/USER_GUIDE.md)** - Complete guide covering:
-- Installation and setup instructions
-- User interface walkthrough
-- Data block and variable management
-- Advanced features (bit addressing, group operations, network configuration)
-- Client connection examples
-- Troubleshooting and performance tips
+- **[User Guide](SnapServerSoftPLC/docs/USER_GUIDE.md):** setup, the window, data blocks and variables, simulation, set/reset values, client connection, logs and troubleshooting, publishing.
+- **[Developer Guide](SnapServerSoftPLC/docs/DEVELOPER_GUIDE.md):** architecture, threading model, components, database schema, building, testing, deployment.
+- **[Specs and roadmap](specs/README.md):** every feature is studied, planned and approved before its spec, PRD and tasks are written. The status of all features is in **[TRACKING.md](specs/TRACKING.md)**.
 
-### 👨‍💻 For Developers
-**[🔧 Developer Guide](SnapServerSoftPLC/SnapServerSoftPLC/docs/DEVELOPER_GUIDE.md)** - Technical documentation including:
-- System architecture and design patterns
-- Core component API reference
-- Database schema and data models
-- Development setup and build instructions
-- Testing strategies and validation
-- Contributing guidelines and code standards
-
-### 🗺️ Specs and Roadmap
-**[Spec-driven development](specs/README.md)**: every feature is studied, planned and approved before its spec, PRD and tasks are written. Current status of all features: **[TRACKING.md](specs/TRACKING.md)**.
-
-## 🚀 Quick Start
+## Quick start
 
 ### Prerequisites
-- Windows 10/11 (64-bit recommended)
-- .NET 9.0 Runtime
-- Administrative privileges (for network access)
+- Windows 10 or 11, 64-bit.
+- To build: the .NET 10 SDK (or Visual Studio with .NET 10). To run a framework-dependent build: the .NET 10 Desktop Runtime. Published builds are self-contained.
+- No administrator rights are needed. Remote clients need a Windows Firewall rule for the port you use (default 102).
 
-### Installation
-1. **Clone the repository**
-   ```bash
-   git clone <repository-url>
-   cd Snap7Server
-   ```
+### Build and run
+```powershell
+git clone https://github.com/MohamedGobran/Snap7ServerSoftPLC.git
+cd Snap7ServerSoftPLC
+dotnet build SnapServerSoftPLC.sln
+dotnet run --project SnapServerSoftPLC/Snap7ServerSoftPLC.csproj
+```
+`snap7.dll` (x64) is already in the repository.
 
-2. **Download Snap7 Library**
-   - Visit [Snap7 SourceForge](https://sourceforge.net/projects/snap7/)
-   - Download latest version and extract `snap7.dll` (64-bit)
-   - Place in `SnapServerSoftPLC/SnapServerSoftPLC/Native/` folder
+> **Windows 11 note:** if *Smart App Control* is on, Windows can block your own unsigned builds ("An Application Control policy has blocked this file"). There is no per-app exception. Either turn Smart App Control off on development PCs, or sign the builds (planned in F010). The [User Guide](SnapServerSoftPLC/docs/USER_GUIDE.md#troubleshooting) has details.
 
-3. **Build and Run**
-   ```bash
-   dotnet restore
-   dotnet build --configuration Release
-   dotnet run --project SnapServerSoftPLC/SnapServerSoftPLC
-   ```
+### Publish
+Use the *FolderProfile* publish profile (Visual Studio *Publish*, or `dotnet publish SnapServerSoftPLC/Snap7ServerSoftPLC.csproj -p:PublishProfile=FolderProfile`). It produces a self-contained 64-bit Release build in `SnapServerSoftPLC/bin/publish/`. To install on another PC, replace the whole folder.
 
-4. **Configure Windows Firewall**
-   - Allow application through Windows Firewall
-   - Ensure port 102 is open for TCP connections
+### First use
+1. Start the app; the window opens with the PLC stopped.
+2. **Add DB**, then **Add Variable** or **Add Group**.
+3. Optionally **Simulation…** or **Start DB Sim** for changing values.
+4. **Start PLC**, then connect clients to your PC's IP address, port 102 (or the port set in **Network Config**).
 
-### First Use
-1. **Start the Application** - Launch SnapServerSoftPLC.exe
-2. **Create Data Block** - Click "Add DB" to create your first data block
-3. **Add Variables** - Use "Add Variable" with various data types and addressing modes
-4. **Start PLC Server** - Click "Start PLC" to begin accepting client connections
-5. **Connect Clients** - Use your IP address and port 102 for S7 client connections
+## Projects
 
-## 🔧 Advanced Features
+### SnapServerSoftPLC (main application)
+The soft PLC server described above.
 
-### Bit-Level Addressing
-- **Precise BOOL Positioning** - Address BOOL variables to specific bits (e.g., 5.3)
-- **Conflict Detection** - Real-time validation prevents memory overlaps
-- **Auto-Placement** - Intelligent suggestions for optimal bit positioning
+### Shrp7Client (sample client)
+A small WinForms S7 client (Sharp7) for connecting to the soft PLC and reading and writing data while testing.
 
-### Group Variable Operations  
-- **Mass Creation** - Create up to 1000 variables simultaneously
-- **Naming Patterns** - Flexible naming with numbered, indexed, or custom patterns
-- **Sequential Addressing** - Automatic address calculation for groups
+## Roadmap
 
-### Network Configuration
-- **Flexible Binding** - Configure specific IP addresses or bind to all interfaces
-- **S7 Parameters** - Rack/Slot configuration for precise S7 compatibility
-- **Connection Testing** - Pre-flight network configuration validation
+A new WPF version is planned beside the WinForms app, on a shared, tested core library (feature F002 and its roadmap F003–F011 in [TRACKING.md](specs/TRACKING.md)). Both apps will be kept.
 
-## 🏗️ Projects
+## License
 
-### SnapServerSoftPLC (Main Application)
-The core soft PLC server application featuring:
-- **Windows Forms UI** with professional design and real-time monitoring
-- **SQLite Database** for persistent configuration storage
-- **Snap7 Integration** via P/Invoke for native performance
-- **Advanced Memory Management** with bit-level addressing support
-- **Network Configuration** with flexible binding options
+The project was described as MIT-licensed, but **no LICENSE file is in the repository yet**. Add one before distributing.
 
-### Shrp7Client (Sample Client)
-A demonstration S7 client application showing:
-- **S7 Connection Setup** with proper configuration
-- **Data Read/Write Operations** to the soft PLC
-- **Error Handling** and connection management examples
-- **Integration Patterns** for industrial applications
+## Support
 
-## 🤝 Contributing
-
-We welcome contributions! Please see our [Developer Guide](SnapServerSoftPLC/SnapServerSoftPLC/docs/DEVELOPER_GUIDE.md) for:
-- Development workflow and standards
-- Code style guidelines
-- Testing requirements
-- Pull request process
-
-## 📄 License
-
-This project is licensed under the MIT License - see the LICENSE file for details.
-
-## 🆘 Support
-
-- **📖 Documentation**: Check the [User Guide](SnapServerSoftPLC/SnapServerSoftPLC/docs/USER_GUIDE.md) and [Developer Guide](SnapServerSoftPLC/SnapServerSoftPLC/docs/DEVELOPER_GUIDE.md)
-- **🐛 Issues**: Report bugs or request features via GitHub Issues
-- **💡 Discussions**: Join community discussions for help and ideas
-
-## 🏷️ Version History
-
-### Latest Release
-- ✅ **Bit-Level Addressing** - Precise BOOL variable positioning
-- ✅ **Group Variable Operations** - Mass creation with naming patterns  
-- ✅ **Enhanced Network Configuration** - Flexible binding and S7 parameters
-- ✅ **Advanced Memory Management** - Real-time usage visualization and optimization
-- ✅ **Enhanced Validation** - Real-time conflict detection and prevention
-
----
-
-**Ready to simulate industrial automation without physical hardware? Get started with the [User Guide](SnapServerSoftPLC/SnapServerSoftPLC/docs/USER_GUIDE.md) today!** 🚀
+- **Documentation:** the [User Guide](SnapServerSoftPLC/docs/USER_GUIDE.md) and the [Developer Guide](SnapServerSoftPLC/docs/DEVELOPER_GUIDE.md).
+- **Diagnostics:** the log files in `logs\` next to the exe (*Open log folder* in the status bar).
+- **Issues:** report bugs or request features via GitHub Issues.
