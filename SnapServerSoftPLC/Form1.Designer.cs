@@ -39,7 +39,8 @@
             btnDeleteVariable = new Button();
             btnSimulation = new Button();
             btnDbSimulation = new Button();
-            grpStatus = new GroupBox();
+            panelStatus = new TableLayoutPanel();
+            lblSimulation = new Label();
             lblClients = new Label();
             lblServerStatus = new Label();
             grpDataBlocks = new GroupBox();
@@ -59,7 +60,7 @@
             colVarValue = new ColumnHeader();
             colVarComment = new ColumnHeader();
             colVarSimulation = new ColumnHeader();
-            txtLog = new TextBox();
+            lstLog = new ListBox();
             grpLog = new GroupBox();
             statusStrip = new StatusStrip();
             statusLabel = new ToolStripStatusLabel();
@@ -68,7 +69,7 @@
             panelHeader = new Panel();
             splitMain = new SplitContainer();
             splitData = new SplitContainer();
-            grpStatus.SuspendLayout();
+            panelStatus.SuspendLayout();
             grpDataBlocks.SuspendLayout();
             flowDataBlockButtons.SuspendLayout();
             grpVariables.SuspendLayout();
@@ -88,99 +89,107 @@
             //
             // btnStartPLC
             //
-            btnStartPLC.BackColor = Color.LightGreen;
-            btnStartPLC.Font = new Font("Microsoft Sans Serif", 10F, FontStyle.Bold);
+            // Colours, fonts and icons of all buttons are applied in Form1.ApplyVisualStyle (F014).
             btnStartPLC.Location = new Point(14, 14);
             btnStartPLC.Margin = new Padding(4, 3, 4, 3);
             btnStartPLC.Name = "btnStartPLC";
             btnStartPLC.Size = new Size(117, 40);
             btnStartPLC.TabIndex = 0;
             btnStartPLC.Text = "Start PLC";
-            btnStartPLC.UseVisualStyleBackColor = false;
+            btnStartPLC.UseVisualStyleBackColor = true;
             btnStartPLC.Click += btnStartPLC_Click;
             //
             // btnStopPLC
             //
-            btnStopPLC.BackColor = Color.LightCoral;
             btnStopPLC.Enabled = false;
-            btnStopPLC.Font = new Font("Microsoft Sans Serif", 10F, FontStyle.Bold);
             btnStopPLC.Location = new Point(138, 14);
             btnStopPLC.Margin = new Padding(4, 3, 4, 3);
             btnStopPLC.Name = "btnStopPLC";
             btnStopPLC.Size = new Size(117, 40);
             btnStopPLC.TabIndex = 1;
             btnStopPLC.Text = "Stop PLC";
-            btnStopPLC.UseVisualStyleBackColor = false;
+            btnStopPLC.UseVisualStyleBackColor = true;
             btnStopPLC.Click += btnStopPLC_Click;
             //
             // btnNetworkConfig
             //
-            btnNetworkConfig.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            btnNetworkConfig.Location = new Point(802, 14);
+            btnNetworkConfig.Location = new Point(262, 14);
             btnNetworkConfig.Margin = new Padding(4, 3, 4, 3);
             btnNetworkConfig.Name = "btnNetworkConfig";
-            btnNetworkConfig.Size = new Size(117, 40);
-            btnNetworkConfig.TabIndex = 3;
+            btnNetworkConfig.Size = new Size(140, 40);
+            btnNetworkConfig.TabIndex = 2;
             btnNetworkConfig.Text = "Network Config";
             btnNetworkConfig.UseVisualStyleBackColor = true;
             btnNetworkConfig.Click += btnNetworkConfig_Click;
             //
             // lblStatus
             //
+            lblStatus.Anchor = AnchorStyles.Left;
             lblStatus.AutoSize = true;
-            lblStatus.Font = new Font("Microsoft Sans Serif", 9F, FontStyle.Bold);
-            lblStatus.ForeColor = Color.Red;
-            lblStatus.Location = new Point(7, 18);
-            lblStatus.Margin = new Padding(4, 0, 4, 0);
+            lblStatus.Font = new Font("Segoe UI Semibold", 10F);
+            lblStatus.Margin = new Padding(0, 0, 18, 0);
             lblStatus.Name = "lblStatus";
-            lblStatus.Size = new Size(60, 15);
             lblStatus.TabIndex = 0;
             lblStatus.Text = "Stopped";
             //
-            // grpStatus
+            // lblServerStatus
             //
-            grpStatus.Controls.Add(lblClients);
-            grpStatus.Controls.Add(lblServerStatus);
-            grpStatus.Controls.Add(lblStatus);
-            grpStatus.Location = new Point(261, 14);
-            grpStatus.Margin = new Padding(4, 3, 4, 3);
-            grpStatus.Name = "grpStatus";
-            grpStatus.Padding = new Padding(4, 3, 4, 3);
-            grpStatus.Size = new Size(350, 92);
-            grpStatus.TabIndex = 2;
-            grpStatus.TabStop = false;
-            grpStatus.Text = "Server Status";
+            lblServerStatus.Anchor = AnchorStyles.Left;
+            lblServerStatus.AutoSize = true;
+            lblServerStatus.Margin = new Padding(0, 0, 18, 0);
+            lblServerStatus.Name = "lblServerStatus";
+            lblServerStatus.TabIndex = 1;
+            lblServerStatus.Text = "0.0.0.0 : 102";
             //
             // lblClients
             //
+            lblClients.Anchor = AnchorStyles.Left;
             lblClients.AutoSize = true;
-            lblClients.Location = new Point(7, 60);
-            lblClients.Margin = new Padding(4, 0, 4, 0);
+            lblClients.Margin = new Padding(0, 0, 18, 0);
             lblClients.Name = "lblClients";
-            lblClients.Size = new Size(55, 15);
             lblClients.TabIndex = 2;
-            lblClients.Text = "Clients: 0";
+            lblClients.Text = "0 clients";
             //
-            // lblServerStatus
+            // lblSimulation
             //
-            lblServerStatus.AutoSize = true;
-            lblServerStatus.Location = new Point(7, 40);
-            lblServerStatus.Margin = new Padding(4, 0, 4, 0);
-            lblServerStatus.Name = "lblServerStatus";
-            lblServerStatus.Size = new Size(64, 15);
-            lblServerStatus.TabIndex = 1;
-            lblServerStatus.Text = "Server: Idle";
+            lblSimulation.Anchor = AnchorStyles.Left;
+            lblSimulation.AutoSize = true;
+            lblSimulation.Margin = new Padding(0);
+            lblSimulation.Name = "lblSimulation";
+            lblSimulation.TabIndex = 3;
+            lblSimulation.Text = "Simulation off";
+            //
+            // panelStatus (status strip: beside the buttons, or below them on narrow windows)
+            //
+            panelStatus.BackColor = Color.White;
+            panelStatus.ColumnCount = 5;
+            panelStatus.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            panelStatus.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            panelStatus.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            panelStatus.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            panelStatus.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            panelStatus.Controls.Add(lblStatus, 0, 0);
+            panelStatus.Controls.Add(lblServerStatus, 1, 0);
+            panelStatus.Controls.Add(lblClients, 2, 0);
+            panelStatus.Controls.Add(lblSimulation, 3, 0);
+            panelStatus.Location = new Point(414, 14);
+            panelStatus.Name = "panelStatus";
+            panelStatus.Padding = new Padding(10, 0, 10, 0);
+            panelStatus.RowCount = 1;
+            panelStatus.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            panelStatus.Size = new Size(1012, 40);
+            panelStatus.TabIndex = 3;
             //
             // panelHeader
             //
             panelHeader.Controls.Add(btnStartPLC);
             panelHeader.Controls.Add(btnStopPLC);
-            panelHeader.Controls.Add(grpStatus);
             panelHeader.Controls.Add(btnNetworkConfig);
+            panelHeader.Controls.Add(panelStatus);
             panelHeader.Dock = DockStyle.Top;
             panelHeader.Location = new Point(0, 0);
             panelHeader.Name = "panelHeader";
-            panelHeader.Size = new Size(933, 112);
+            panelHeader.Size = new Size(1440, 68);
             panelHeader.TabIndex = 0;
             //
             // btnAddDataBlock
@@ -251,8 +260,10 @@
             // lstDataBlocks
             //
             lstDataBlocks.Dock = DockStyle.Fill;
+            lstDataBlocks.DrawMode = DrawMode.OwnerDrawFixed;
             lstDataBlocks.FormattingEnabled = true;
             lstDataBlocks.IntegralHeight = false;
+            lstDataBlocks.ItemHeight = 26;
             lstDataBlocks.Margin = new Padding(4, 3, 4, 3);
             lstDataBlocks.Name = "lstDataBlocks";
             lstDataBlocks.TabIndex = 0;
@@ -368,8 +379,8 @@
             //
             // colVarOffset
             //
-            colVarOffset.Text = "Offset";
-            colVarOffset.Width = 50;
+            colVarOffset.Text = "Address";
+            colVarOffset.Width = 70;
             //
             // colVarValue
             //
@@ -411,24 +422,26 @@
             // splitData.Panel2
             //
             splitData.Panel2.Controls.Add(grpVariables);
-            splitData.Size = new Size(913, 272);
-            splitData.SplitterDistance = 306;
+            splitData.Size = new Size(1420, 354);
+            splitData.SplitterDistance = 571;
             splitData.SplitterWidth = 6;
             splitData.TabIndex = 0;
             //
-            // txtLog
+            // lstLog (one row per message, drawn with a level icon - F014)
             //
-            txtLog.Dock = DockStyle.Fill;
-            txtLog.Margin = new Padding(4, 3, 4, 3);
-            txtLog.Multiline = true;
-            txtLog.Name = "txtLog";
-            txtLog.ReadOnly = true;
-            txtLog.ScrollBars = ScrollBars.Vertical;
-            txtLog.TabIndex = 0;
+            lstLog.Dock = DockStyle.Fill;
+            lstLog.DrawMode = DrawMode.OwnerDrawFixed;
+            lstLog.FormattingEnabled = true;
+            lstLog.IntegralHeight = false;
+            lstLog.ItemHeight = 22;
+            lstLog.Margin = new Padding(4, 3, 4, 3);
+            lstLog.Name = "lstLog";
+            lstLog.SelectionMode = SelectionMode.MultiExtended;
+            lstLog.TabIndex = 0;
             //
             // grpLog
             //
-            grpLog.Controls.Add(txtLog);
+            grpLog.Controls.Add(lstLog);
             grpLog.Dock = DockStyle.Fill;
             grpLog.Margin = new Padding(4, 3, 4, 3);
             grpLog.Name = "grpLog";
@@ -441,7 +454,7 @@
             //
             splitMain.Dock = DockStyle.Fill;
             splitMain.FixedPanel = FixedPanel.Panel2;
-            splitMain.Location = new Point(0, 112);
+            splitMain.Location = new Point(0, 68);
             splitMain.Name = "splitMain";
             splitMain.Orientation = Orientation.Horizontal;
             //
@@ -454,18 +467,18 @@
             //
             splitMain.Panel2.Controls.Add(grpLog);
             splitMain.Panel2.Padding = new Padding(10, 0, 10, 4);
-            splitMain.Size = new Size(933, 408);
-            splitMain.SplitterDistance = 272;
+            splitMain.Size = new Size(1440, 520);
+            splitMain.SplitterDistance = 354;
             splitMain.SplitterWidth = 6;
             splitMain.TabIndex = 1;
             //
             // statusStrip
             //
             statusStrip.Items.AddRange(new ToolStripItem[] { statusLabel, statusLogFolder });
-            statusStrip.Location = new Point(0, 520);
+            statusStrip.Location = new Point(0, 588);
             statusStrip.Name = "statusStrip";
             statusStrip.Padding = new Padding(1, 0, 16, 0);
-            statusStrip.Size = new Size(933, 22);
+            statusStrip.Size = new Size(1440, 22);
             statusStrip.TabIndex = 2;
             statusStrip.Text = "statusStrip1";
             //
@@ -495,7 +508,7 @@
             //
             AutoScaleDimensions = new SizeF(7F, 15F);
             AutoScaleMode = AutoScaleMode.Font;
-            ClientSize = new Size(933, 542);
+            ClientSize = new Size(1440, 610); // default arrangement chosen by the owner (F012 change log)
             // Fill first, then the edges: WinForms docks in reverse order, so the
             // header and status bar take their space and splitMain gets the rest.
             Controls.Add(splitMain);
@@ -508,8 +521,8 @@
             Text = "Snap7 Soft PLC Server";
             FormClosing += Form1_FormClosing;
             Shown += Form1_Shown;
-            grpStatus.ResumeLayout(false);
-            grpStatus.PerformLayout();
+            panelStatus.ResumeLayout(false);
+            panelStatus.PerformLayout();
             flowDataBlockButtons.ResumeLayout(false);
             grpDataBlocks.ResumeLayout(false);
             grpDataBlocks.PerformLayout();
@@ -538,7 +551,8 @@
         private System.Windows.Forms.Button btnStartPLC;
         private System.Windows.Forms.Button btnStopPLC;
         private System.Windows.Forms.Label lblStatus;
-        private System.Windows.Forms.GroupBox grpStatus;
+        private System.Windows.Forms.TableLayoutPanel panelStatus;
+        private System.Windows.Forms.Label lblSimulation;
         private System.Windows.Forms.Label lblClients;
         private System.Windows.Forms.Label lblServerStatus;
         private System.Windows.Forms.GroupBox grpDataBlocks;
@@ -555,7 +569,7 @@
         private System.Windows.Forms.ColumnHeader colVarOffset;
         private System.Windows.Forms.ColumnHeader colVarValue;
         private System.Windows.Forms.ColumnHeader colVarComment;
-        private System.Windows.Forms.TextBox txtLog;
+        private System.Windows.Forms.ListBox lstLog;
         private System.Windows.Forms.GroupBox grpLog;
         private System.Windows.Forms.StatusStrip statusStrip;
         private System.Windows.Forms.ToolStripStatusLabel statusLabel;

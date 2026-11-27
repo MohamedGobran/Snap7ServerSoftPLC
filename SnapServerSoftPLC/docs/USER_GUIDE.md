@@ -97,21 +97,38 @@ The Snap7 Soft PLC Server is a Windows desktop application that emulates a Sieme
 ```
 
 ### Resizing the Window
-- **Resize or maximize** the window freely. The lists and the log use the extra space; the top bar keeps its size, with **Network Config** at the right edge.
+- **Resize or maximize** the window freely. The lists and the log use the extra space; the top bar keeps its size. **Start PLC**, **Stop PLC** and **Network Config** sit side by side; the status strip sits beside them, or below them when the window is narrow.
 - **Drag the splitters:**
   - the bar between *Data Blocks* and *Variables* shares the width,
   - the bar above *Log* sets the log height. The log keeps that height when you resize the window.
 - **Buttons wrap onto a second row** when a panel gets narrow, so they never overlap.
 - **The Comment column widens** to fill the Variables list.
+- **Default size:** the first start opens at 1456 × 649 (Data Blocks about 40 % of the width, log about 160 px high). On a smaller screen it shrinks to fit.
 - **Minimum window size:** 800 × 520.
 - **The window opens the way you left it.** Size, position, maximized state and both splitters are saved in `window-layout.json` next to the exe. Delete that file to go back to the default layout. If the saved position is on a monitor that is no longer connected, the window opens centred instead.
+
+### Icons and Status at a Glance
+
+Colour always means something: **green** = running / start, **red** = stop / delete / error, **blue** = information / simulation, **amber** = warning. Everything else is neutral grey.
+
+| Where | What you see |
+|---|---|
+| **Start PLC / Stop PLC** | The action you can take now is filled: green **Start PLC** while stopped, red **Stop PLC** while running. The other one is greyed out |
+| **Status strip** | ● **Running** (green) or ● **Stopped** (grey), the endpoint (`IP : port`), the number of connected clients, and *Simulation on* (blue) or *off* |
+| **Data Blocks list** | Database icon, **DB number and name**, size, a chart badge when the block is simulating (grey when its simulation is stopped), and ✓ **online** (registered with the server) or ✗ **offline** |
+| **Variables list** | A chart icon for simulated variables, a tag icon for static ones. **Address** in S7 notation: `DBX8.0` (BOOL), `DBB` (BYTE, STRING), `DBW` (WORD, INT), `DBD` (DWORD, DINT, REAL). **Values:** REAL with 2–4 decimals, BOOL as TRUE/FALSE |
+| **Log** | ⓘ information, ⚠ warning (amber), ⊗ error (red, with red text). Select rows and press Ctrl+C (or right-click → *Copy*); Ctrl+A selects all. New lines follow automatically unless you've scrolled up to read |
+| **Status bar** | The latest message with its level icon, and **Open log folder** |
+
+Hover over any button for a short description.
 
 ### Control Elements
 
 **Server Controls:**
 - 🟢 **Start PLC** - Start the S7 server (Port 102)
 - 🔴 **Stop PLC** - Stop the S7 server
-- 📊 **Status Panel** - Shows server status and connected clients
+- 🌐 **Network Config** - Port, bind address, rack/slot and auto-start
+- 📊 **Status strip** - Server state, endpoint, connected clients and simulation state
 
 **Data Block Controls:**
 - ➕ **Add DB** - Create new data block
@@ -160,8 +177,9 @@ The Snap7 Soft PLC Server is a Windows desktop application that emulates a Sieme
 4. **Click "Copy"** - All variables and values are duplicated
 
 ### Data Block Status Indicators
-- ✅ **Checkmark** - Registered with the server: S7 clients can read and write it
-- ❌ **X** - Not registered. This is normal while the PLC is stopped: data blocks are registered when you press **Start PLC** and released on **Stop PLC**. If you see ✗ while the PLC is running, registration failed; check the log for details.
+- ✅ **online** (green check) - Registered with the server: S7 clients can read and write it
+- ❌ **offline** (grey cross) - Not registered. This is normal while the PLC is stopped: data blocks are registered when you press **Start PLC** and released on **Stop PLC**. If a block shows *offline* while the PLC is running, registration failed; check the log for details.
+- 📈 **Chart badge** - The block's simulation is on (blue) or stopped (grey).
 
 ---
 

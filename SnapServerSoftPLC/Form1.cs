@@ -1,18 +1,18 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Linq;
-using System.Text;
 using System.Windows.Forms;
 using Microsoft.Extensions.Logging;
 using SnapServerSoftPLC.Diagnostics;
+using SnapServerSoftPLC.UI;
 
 namespace SnapServerSoftPLC
 {
     public partial class Form1 : Form
     {
         private const int MaxLogLines = 1000;
-        private const int LogRebuildSlack = 200;
         private const int MaxMessagesPerDrain = 500;
 
         private PLCManager plcManager;
@@ -20,24 +20,35 @@ namespace SnapServerSoftPLC
         private readonly ILogger uiLog = AppLog.CreateLogger("UI");
         private readonly int uiThreadId = Environment.CurrentManagedThreadId;
 
+        /// <summary>One row of the on-screen log (F014: drawn with a level icon).</summary>
+        private sealed record LogEntry(DateTime Time, LogLevel Level, string Message)
+        {
+            public override string ToString() => $"[{Time:HH:mm:ss}] {Message}";
+        }
+
         // Status messages arrive from any thread (UI, snap7 native threads, timers). They are only
         // queued there and shown by the UI thread, so no producer ever waits for the UI (F001 S2).
-        private readonly ConcurrentQueue<(DateTime Time, string Message)> pendingStatus = new();
-        private readonly Queue<string> logLines = new();
-        private int textBoxLineCount;
+        private readonly ConcurrentQueue<LogEntry> pendingStatus = new();
         private volatile bool closing;
         private string? lastTimerError;
+
+        // Visual style (F014)
+        private readonly ToolTip toolTips = new();
+        private ImageList? variableIcons;
+        private Bitmap? dotRunning, dotStopped;
+        private Font? listTitleFont;
+        private bool? shownRunningState;
 
         // Smallest useful pane sizes (F012). Set here, not in the designer: SplitContainer can throw
         // when minimum sizes are applied before the control has its final size.
         private const int DataBlocksPaneMin = 200, VariablesPaneMin = 300, DataAreaMin = 150, LogPaneMin = 50;
-        private const int CommentColumnMin = 120;
+        private const int CommentColumnMin = 80;
         private readonly WindowLayout? savedLayout;
 
         public Form1()
         {
             InitializeComponent();
-            txtLog.MaxLength = 0; // no edit-control limit; the length is bounded by MaxLogLines
+            ApplyVisualStyle();
             SetUpLogContextMenu();
             SetUpVariablesContextMenu();
 
@@ -50,7 +61,7 @@ namespace SnapServerSoftPLC
             RestoreWindowBounds();
 
             plcManager = new PLCManager();
-            plcManager.StatusChanged += PLCManager_StatusChanged;
+            plcManager.StatusReported += PLCManager_StatusReported;
             plcManager.DataBlocksChanged += PLCManager_DataBlocksChanged;
             healthMonitor = new HealthMonitor(AppLog.CreateLogger("Health"), plcManager.GetHealthSummary, TimeSpan.FromSeconds(60));
 
@@ -61,9 +72,14 @@ namespace SnapServerSoftPLC
             UpdateUIForPLCState();
         }
 
-        private void PLCManager_StatusChanged(object? sender, string message)
+        private void PLCManager_StatusReported(object? sender, StatusReport report)
         {
-            pendingStatus.Enqueue((DateTime.Now, message));
+            Enqueue(new LogEntry(DateTime.Now, report.Level, report.Message));
+        }
+
+        private void Enqueue(LogEntry entry)
+        {
+            pendingStatus.Enqueue(entry);
             if (Environment.CurrentManagedThreadId == uiThreadId && IsHandleCreated && !closing)
                 DrainStatusMessages();
         }
@@ -86,64 +102,365 @@ namespace SnapServerSoftPLC
             catch (InvalidOperationException) { /* window handle gone or form disposed while closing */ }
         }
 
+        /// <summary>A message from the window itself; its level comes from its wording.</summary>
         private void LogMessage(string message)
         {
-            PLCManager_StatusChanged(this, message);
+            Enqueue(new LogEntry(DateTime.Now, PLCManager.ClassifyStatus(message, null), message));
         }
 
-        /// <summary>Shows queued status messages: one AppendText per batch, at most ~1,000 lines kept.</summary>
+        /// <summary>Shows queued messages in the log list (at most 1,000 rows) and the status bar.</summary>
         private void DrainStatusMessages()
         {
             if (pendingStatus.IsEmpty) return;
 
-            var batch = new StringBuilder();
-            string? last = null;
-            int count = 0;
-            while (count < MaxMessagesPerDrain && pendingStatus.TryDequeue(out var item))
-            {
-                string line = $"[{item.Time:HH:mm:ss}] {item.Message}";
-                logLines.Enqueue(line);
-                batch.Append(line).Append("\r\n");
-                last = item.Message;
-                count++;
-            }
-            while (logLines.Count > MaxLogLines)
-                logLines.Dequeue();
+            // Follow new messages only if the end of the log is visible, so reading older lines isn't interrupted.
+            int visibleRows = Math.Max(1, lstLog.ClientSize.Height / Math.Max(1, lstLog.ItemHeight));
+            bool followEnd = lstLog.Items.Count == 0 || lstLog.TopIndex + visibleRows >= lstLog.Items.Count - 1;
 
-            textBoxLineCount += count;
-            if (textBoxLineCount > MaxLogLines + LogRebuildSlack)
+            LogEntry? last = null;
+            int count = 0;
+            lstLog.BeginUpdate();
+            try
             {
-                txtLog.Text = string.Join("\r\n", logLines) + "\r\n";
-                textBoxLineCount = logLines.Count;
-                txtLog.SelectionStart = txtLog.TextLength;
-                txtLog.ScrollToCaret();
+                while (count < MaxMessagesPerDrain && pendingStatus.TryDequeue(out var entry))
+                {
+                    lstLog.Items.Add(entry);
+                    last = entry;
+                    count++;
+                }
+                while (lstLog.Items.Count > MaxLogLines)
+                    lstLog.Items.RemoveAt(0);
+                if (followEnd && lstLog.Items.Count > 0)
+                    lstLog.TopIndex = lstLog.Items.Count - 1;
             }
-            else
+            finally
             {
-                txtLog.AppendText(batch.ToString()); // also scrolls to the end
+                lstLog.EndUpdate();
             }
 
             if (last != null)
-                statusLabel.Text = last;
+            {
+                statusLabel.Text = last.Message;
+                statusLabel.Image = LevelIcon(last.Level);
+            }
         }
 
         private void SetUpLogContextMenu()
         {
             var menu = new ContextMenuStrip();
-            menu.Items.Add("Open log folder", null, (s, e) => AppPaths.OpenLogFolder());
-            menu.Items.Add("Copy", null, (s, e) =>
+            menu.Items.Add("Open log folder", IconFactory.Get(Glyphs.Folder, Palette.Blue, Scale(16)), (s, e) => AppPaths.OpenLogFolder());
+            menu.Items.Add("Copy", IconFactory.Get(Glyphs.Copy, Palette.Text, Scale(16)), (s, e) => CopyLog());
+            menu.Items.Add("Clear view", null, (s, e) => lstLog.Items.Clear());
+            lstLog.ContextMenuStrip = menu;
+            lstLog.KeyDown += (s, e) =>
             {
-                string text = txtLog.SelectionLength > 0 ? txtLog.SelectedText : txtLog.Text;
-                if (!string.IsNullOrEmpty(text))
-                    Clipboard.SetText(text);
-            });
-            menu.Items.Add("Clear view", null, (s, e) =>
+                if (e.Control && e.KeyCode == Keys.C) { CopyLog(); e.SuppressKeyPress = true; }
+                if (e.Control && e.KeyCode == Keys.A)
+                {
+                    lstLog.BeginUpdate();
+                    for (int i = 0; i < lstLog.Items.Count; i++) lstLog.SetSelected(i, true);
+                    lstLog.EndUpdate();
+                    e.SuppressKeyPress = true;
+                }
+            };
+        }
+
+        /// <summary>Copies the selected log rows, or all of them when nothing is selected.</summary>
+        private void CopyLog()
+        {
+            var rows = lstLog.SelectedItems.Count > 0 ? lstLog.SelectedItems.Cast<object>() : lstLog.Items.Cast<object>();
+            string text = string.Join(Environment.NewLine, rows.Select(r => r.ToString()));
+            if (text.Length > 0)
+                Clipboard.SetText(text);
+        }
+
+        // ---- Visual style (F014) ----
+
+        private int Scale(int pixelsAt96Dpi) => IconFactory.Scale(this, pixelsAt96Dpi);
+
+        private Bitmap? LevelIcon(LogLevel level) => level switch
+        {
+            >= LogLevel.Error => IconFactory.Get(Glyphs.Error, Palette.Red, Scale(16)),
+            LogLevel.Warning => IconFactory.Get(Glyphs.Warning, Palette.Amber, Scale(16)),
+            _ => IconFactory.Get(Glyphs.Info, Palette.Blue, Scale(16))
+        };
+
+        // Measuring must not use EndEllipsis: with an empty proposed size it measures (almost) nothing.
+        private const TextFormatFlags MeasureFlags = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
+
+        /// <summary>Icons, colours and owner-drawing for the main window. Called once after InitializeComponent.</summary>
+        private void ApplyVisualStyle()
+        {
+            // Header actions (fixed size); Start/Stop colours follow the PLC state (ApplyPlcState)
+            ButtonStyler.Apply(btnStartPLC, Glyphs.Start, Palette.Green, autoSize: false);
+            ButtonStyler.Apply(btnStopPLC, Glyphs.Stop, Palette.Red, autoSize: false);
+            ButtonStyler.Apply(btnNetworkConfig, Glyphs.Network, Palette.Text, autoSize: false);
+
+            // Data block and variable actions (grow to fit their text)
+            ButtonStyler.Apply(btnAddDataBlock, Glyphs.Add, Palette.Text);
+            ButtonStyler.Apply(btnRemoveDataBlock, Glyphs.Delete, Palette.Red);
+            ButtonStyler.Apply(btnEditDataBlock, Glyphs.Edit, Palette.Text);
+            ButtonStyler.Apply(btnCopyDataBlock, Glyphs.Copy, Palette.Text);
+            ButtonStyler.Apply(btnDbSimulation, Glyphs.Start, Palette.Blue);
+            ButtonStyler.Apply(btnAddVariable, Glyphs.Add, Palette.Text);
+            ButtonStyler.Apply(btnGroupAddVariable, Glyphs.Group, Palette.Text);
+            ButtonStyler.Apply(btnUpdateValue, Glyphs.SetValue, Palette.Text);
+            ButtonStyler.Apply(btnEditVariable, Glyphs.Edit, Palette.Text);
+            ButtonStyler.Apply(btnDeleteVariable, Glyphs.Delete, Palette.Red);
+            ButtonStyler.Apply(btnSimulation, Glyphs.SimulationSettings, Palette.Blue);
+
+            toolTips.SetToolTip(btnStartPLC, "Start the S7 server");
+            toolTips.SetToolTip(btnStopPLC, "Stop the S7 server");
+            toolTips.SetToolTip(btnNetworkConfig, "Port, bind address, rack/slot and auto-start");
+            toolTips.SetToolTip(btnAddDataBlock, "Add a data block");
+            toolTips.SetToolTip(btnRemoveDataBlock, "Remove the selected data block");
+            toolTips.SetToolTip(btnEditDataBlock, "Rename or resize the selected data block");
+            toolTips.SetToolTip(btnCopyDataBlock, "Copy the selected data block with its variables");
+            toolTips.SetToolTip(btnDbSimulation, "Start or stop simulating every variable of the selected data block");
+            toolTips.SetToolTip(btnAddVariable, "Add a variable to the selected data block");
+            toolTips.SetToolTip(btnGroupAddVariable, "Add several variables at once");
+            toolTips.SetToolTip(btnUpdateValue, "Set or reset the value of the selected variables");
+            toolTips.SetToolTip(btnEditVariable, "Change name, type, address or comment");
+            toolTips.SetToolTip(btnDeleteVariable, "Delete the selected variable");
+            toolTips.SetToolTip(btnSimulation, "Configure value simulation for the selected variables");
+
+            // Status strip: white panel with a thin border, icon labels
+            dotRunning = IconFactory.Dot(Palette.Green, Scale(14));
+            dotStopped = IconFactory.Dot(Palette.Disabled, Scale(14));
+            SetLabelIcon(lblStatus, dotStopped);
+            SetLabelIcon(lblClients, IconFactory.Get(Glyphs.Clients, Palette.Text, Scale(16)));
+            SetLabelIcon(lblSimulation, IconFactory.Get(Glyphs.Simulated, Palette.Disabled, Scale(16)));
+            lblServerStatus.ForeColor = Palette.SubtleText;
+            lblClients.ForeColor = Palette.SubtleText;
+            lblSimulation.ForeColor = Palette.SubtleText;
+            panelStatus.Paint += (s, e) =>
             {
-                logLines.Clear();
-                textBoxLineCount = 0;
-                txtLog.Clear();
-            });
-            txtLog.ContextMenuStrip = menu;
+                using var pen = new Pen(Palette.Border);
+                e.Graphics.DrawRectangle(pen, 0, 0, panelStatus.Width - 1, panelStatus.Height - 1);
+            };
+            panelHeader.Resize += (s, e) => LayoutHeader();
+
+            // Lists
+            listTitleFont = new Font("Segoe UI Semibold", lstDataBlocks.Font.SizeInPoints);
+            lstDataBlocks.ItemHeight = Scale(26);
+            lstDataBlocks.DrawItem += DrawDataBlockItem;
+            lstLog.ItemHeight = Scale(22);
+            lstLog.DrawItem += DrawLogItem;
+            // Owner-drawn rows place badges relative to the right edge: repaint whole rows when the width
+            // changes, or old badges stay behind (the list only repaints the newly exposed strip).
+            lstDataBlocks.Resize += (s, e) => lstDataBlocks.Invalidate();
+            lstLog.Resize += (s, e) => lstLog.Invalidate();
+
+            variableIcons = new ImageList { ColorDepth = ColorDepth.Depth32Bit, ImageSize = new Size(Scale(16), Scale(16)) };
+            var simulatedIcon = IconFactory.Get(Glyphs.Simulated, Palette.Blue, Scale(16));
+            var staticIcon = IconFactory.Get(Glyphs.Static, Palette.SubtleText, Scale(16));
+            if (simulatedIcon != null && staticIcon != null)
+            {
+                variableIcons.Images.Add("sim", simulatedIcon);
+                variableIcons.Images.Add("static", staticIcon);
+                lstVariables.SmallImageList = variableIcons;
+            }
+
+            // Status bar
+            statusLabel.Image = IconFactory.Get(Glyphs.Info, Palette.Blue, Scale(16));
+            statusLabel.ImageAlign = ContentAlignment.MiddleLeft;
+            statusLabel.TextImageRelation = TextImageRelation.ImageBeforeText;
+            statusLogFolder.Image = IconFactory.Get(Glyphs.Folder, Palette.Blue, Scale(16));
+        }
+
+        /// <summary>
+        /// Icon at the left, text at the right of a label sized to fit both exactly. (A Label's own image
+        /// placement ignores padding, so the size is set explicitly.) Without icons the label stays plain.
+        /// </summary>
+        private void SetLabelIcon(Label label, Image? image)
+        {
+            label.Image = image;
+            label.ImageAlign = ContentAlignment.MiddleLeft;
+            label.TextAlign = ContentAlignment.MiddleRight;
+            FitIconLabel(label);
+        }
+
+        private void FitIconLabel(Label label)
+        {
+            var text = TextRenderer.MeasureText(label.Text, label.Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+            int iconWidth = label.Image == null ? 0 : label.Image.Width + Scale(6);
+            label.AutoSize = false;
+            label.Size = new Size(iconWidth + text.Width + Scale(2), Math.Max(label.Image?.Height ?? 0, text.Height) + Scale(4));
+        }
+
+        /// <summary>Start/Stop buttons and the status strip follow the PLC state (F014 D2).</summary>
+        private void ApplyPlcState(bool running)
+        {
+            shownRunningState = running;
+            if (running)
+            {
+                ButtonStyler.SetNormal(btnStartPLC, Glyphs.Start, Palette.Green);
+                ButtonStyler.SetPrimary(btnStopPLC, Glyphs.Stop, Palette.Red);
+            }
+            else
+            {
+                ButtonStyler.SetPrimary(btnStartPLC, Glyphs.Start, Palette.Green);
+                ButtonStyler.SetNormal(btnStopPLC, Glyphs.Stop, Palette.Red);
+            }
+            btnStartPLC.Enabled = !running;
+            btnStopPLC.Enabled = running;
+
+            lblStatus.Text = running ? "Running" : "Stopped";
+            lblStatus.ForeColor = running ? Palette.Green : Palette.SubtleText;
+            SetLabelIcon(lblStatus, running ? dotRunning : dotStopped);
+
+            try
+            {
+                var (port, _, _, bindAddress, _, _) = plcManager.GetConfiguration();
+                lblServerStatus.Text = $"{(bindAddress == "0.0.0.0" ? "all interfaces" : bindAddress)} : {port}";
+            }
+            catch (Exception ex)
+            {
+                uiLog.LogWarning(ex, "Could not read the server endpoint");
+            }
+
+            UpdateStatusStrip();
+            LayoutHeader();
+        }
+
+        /// <summary>Client count and simulation state, refreshed by the status timer.</summary>
+        private void UpdateStatusStrip()
+        {
+            var status = plcManager.GetServerStatus();
+            int clients = status.IsRunning ? status.ClientsCount : 0;
+            string clientsText = clients == 1 ? "1 client" : $"{clients} clients";
+            bool simulationOn = plcManager.IsSimulationRunning && plcManager.SimulatedVariableCount > 0;
+            string simulationText = simulationOn ? "Simulation on" : "Simulation off";
+
+            bool changed = lblClients.Text != clientsText || lblSimulation.Text != simulationText;
+            if (lblClients.Text != clientsText)
+            {
+                lblClients.Text = clientsText;
+                lblClients.ForeColor = clients > 0 ? Palette.Text : Palette.SubtleText;
+                FitIconLabel(lblClients);
+            }
+            if (lblSimulation.Text != simulationText)
+            {
+                lblSimulation.Text = simulationText;
+                lblSimulation.ForeColor = simulationOn ? Palette.Blue : Palette.SubtleText;
+                SetLabelIcon(lblSimulation, IconFactory.Get(Glyphs.Simulated, simulationOn ? Palette.Blue : Palette.Disabled, Scale(16)));
+            }
+            if (status.IsRunning != shownRunningState)
+                ApplyPlcState(status.IsRunning); // e.g. stopped elsewhere
+            else if (changed)
+                LayoutHeader();
+        }
+
+        /// <summary>
+        /// The status strip sits beside the buttons when it fits, and below them on narrow windows,
+        /// so nothing is ever cut off. The header height follows.
+        /// </summary>
+        private void LayoutHeader()
+        {
+            int margin = Scale(14), gap = Scale(12);
+            int stripHeight = btnStartPLC.Height;
+            int needed = panelStatus.GetPreferredSize(Size.Empty).Width;
+            int sideLeft = btnNetworkConfig.Right + gap;
+            int sideWidth = panelHeader.ClientSize.Width - margin - sideLeft;
+
+            int headerHeight;
+            if (sideWidth >= needed)
+            {
+                panelStatus.SetBounds(sideLeft, btnStartPLC.Top, sideWidth, stripHeight);
+                headerHeight = btnStartPLC.Bottom + margin;
+            }
+            else
+            {
+                int top = btnStartPLC.Bottom + Scale(8);
+                panelStatus.SetBounds(btnStartPLC.Left, top, panelHeader.ClientSize.Width - margin - btnStartPLC.Left, stripHeight);
+                headerHeight = top + stripHeight + margin;
+            }
+            if (panelHeader.Height != headerHeight)
+                panelHeader.Height = headerHeight;
+            panelStatus.Invalidate();
+        }
+
+        /// <summary>Data block row: icon, name, size, simulation badge and online/offline badge.</summary>
+        private void DrawDataBlockItem(object? sender, DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= lstDataBlocks.Items.Count) return;
+            var g = e.Graphics;
+            var bounds = e.Bounds;
+            bool selected = (e.State & DrawItemState.Selected) != 0;
+            using (var back = new SolidBrush(selected ? Palette.Selection : lstDataBlocks.BackColor))
+                g.FillRectangle(back, bounds);
+
+            string text = lstDataBlocks.Items[e.Index]?.ToString() ?? "";
+            int icon = Scale(16), pad = Scale(8);
+            int iconTop = bounds.Top + (bounds.Height - icon) / 2;
+            var font = lstDataBlocks.Font;
+            const TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
+
+            int x = bounds.Left + pad;
+            var blockIcon = IconFactory.Get(Glyphs.DataBlock, Palette.Text, icon);
+            if (blockIcon != null) { g.DrawImage(blockIcon, x, iconTop, icon, icon); x += icon + Scale(6); }
+
+            PLCDataBlock? block = null;
+            if (text.StartsWith("DB") && int.TryParse(text.Split(' ')[0].Substring(2), out int number))
+                block = plcManager.GetDataBlock(number);
+            if (block == null)
+            {
+                TextRenderer.DrawText(g, text, font, new Rectangle(x, bounds.Top, bounds.Right - x, bounds.Height), Palette.Text, flags);
+                return;
+            }
+
+            // Badges from the right: online/offline, then simulation
+            int right = bounds.Right - pad;
+            string state = block.IsRegistered ? "online" : "offline";
+            int stateWidth = TextRenderer.MeasureText(g, state, font, Size.Empty, MeasureFlags).Width;
+            TextRenderer.DrawText(g, state, font, new Rectangle(right - stateWidth, bounds.Top, stateWidth, bounds.Height), Palette.SubtleText, flags);
+            right -= stateWidth + Scale(2);
+            var stateIcon = block.IsRegistered
+                ? IconFactory.Get(Glyphs.Online, Palette.Green, icon)
+                : IconFactory.Get(Glyphs.Offline, Palette.Disabled, icon);
+            if (stateIcon != null) { g.DrawImage(stateIcon, right - icon, iconTop, icon, icon); right -= icon; }
+            if (block.HasSimulatedVariables)
+            {
+                var simIcon = IconFactory.Get(Glyphs.Simulated, block.IsSimulating ? Palette.Blue : Palette.Disabled, icon);
+                if (simIcon != null) { right -= Scale(10) + icon; g.DrawImage(simIcon, right, iconTop, icon, icon); }
+            }
+
+            // Name and size in the remaining width
+            int nameRight = right - Scale(10);
+            string title = $"DB{block.Number}  {block.Name}";
+            int titleWidth = Math.Min(TextRenderer.MeasureText(g, title, listTitleFont ?? font, Size.Empty, MeasureFlags).Width, Math.Max(0, nameRight - x));
+            TextRenderer.DrawText(g, title, listTitleFont ?? font, new Rectangle(x, bounds.Top, titleWidth, bounds.Height), Palette.Text, flags);
+            int sizeLeft = x + titleWidth + Scale(10);
+            if (nameRight - sizeLeft > Scale(30))
+                TextRenderer.DrawText(g, $"{block.Size} B", font, new Rectangle(sizeLeft, bounds.Top, nameRight - sizeLeft, bounds.Height), Palette.SubtleText, flags);
+
+            if ((e.State & DrawItemState.Focus) != 0 && (e.State & DrawItemState.NoFocusRect) == 0)
+                e.DrawFocusRectangle();
+        }
+
+        /// <summary>Log row: level icon, time, message (errors in red).</summary>
+        private void DrawLogItem(object? sender, DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= lstLog.Items.Count) return;
+            if (lstLog.Items[e.Index] is not LogEntry entry) return;
+            var g = e.Graphics;
+            var bounds = e.Bounds;
+            bool selected = (e.State & DrawItemState.Selected) != 0;
+            using (var back = new SolidBrush(selected ? Palette.Selection : lstLog.BackColor))
+                g.FillRectangle(back, bounds);
+
+            int icon = Scale(16), pad = Scale(6);
+            const TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
+            int x = bounds.Left + pad;
+            var levelIcon = LevelIcon(entry.Level);
+            if (levelIcon != null) { g.DrawImage(levelIcon, x, bounds.Top + (bounds.Height - icon) / 2, icon, icon); x += icon + pad; }
+
+            string time = entry.Time.ToString("HH:mm:ss");
+            int timeWidth = TextRenderer.MeasureText(g, time, lstLog.Font, Size.Empty, MeasureFlags).Width;
+            TextRenderer.DrawText(g, time, lstLog.Font, new Rectangle(x, bounds.Top, timeWidth, bounds.Height), Palette.SubtleText, flags);
+            x += timeWidth + Scale(8);
+            TextRenderer.DrawText(g, entry.Message, lstLog.Font, new Rectangle(x, bounds.Top, Math.Max(0, bounds.Right - x - pad), bounds.Height),
+                entry.Level >= LogLevel.Error ? Palette.Red : Palette.Text, flags);
         }
 
         private void statusLogFolder_Click(object? sender, EventArgs e)
@@ -163,8 +480,10 @@ namespace SnapServerSoftPLC
             if (previous == null) return;
 
             LogMessage("Warning: " + previous.Summary + " See the log folder for details.");
-            statusLogFolder.Text = "⚠ Previous session ended unexpectedly - open log folder";
-            statusLogFolder.ForeColor = System.Drawing.Color.DarkOrange;
+            statusLogFolder.Text = "Previous session ended unexpectedly - open log folder";
+            statusLogFolder.ForeColor = Palette.Amber;
+            statusLogFolder.LinkColor = Palette.Amber;
+            statusLogFolder.Image = IconFactory.Get(Glyphs.Warning, Palette.Amber, Scale(16));
 
             // A modal message only for a recorded failure; stopping the debugger is routine.
             if (previous.HadFailure)
@@ -182,7 +501,11 @@ namespace SnapServerSoftPLC
         /// <summary>Applies the saved size and position, unless it would be off every connected screen.</summary>
         private void RestoreWindowBounds()
         {
-            if (savedLayout == null) return;
+            if (savedLayout == null)
+            {
+                FitDefaultSizeToScreen();
+                return;
+            }
 
             if (savedLayout.IsOnScreen())
             {
@@ -191,6 +514,20 @@ namespace SnapServerSoftPLC
             }
             if (savedLayout.Maximized)
                 WindowState = FormWindowState.Maximized;
+        }
+
+        /// <summary>
+        /// First start (no saved layout): the designer size is the default arrangement. On a screen too
+        /// small for it, shrink to 95 % of the working area; the panes keep their proportions and the log its height.
+        /// </summary>
+        private void FitDefaultSizeToScreen()
+        {
+            var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+            int maxWidth = (int)(area.Width * 0.95), maxHeight = (int)(area.Height * 0.95);
+            if (Width <= maxWidth && Height <= maxHeight)
+                return;
+            Size = new Size(Math.Max(MinimumSize.Width, Math.Min(Width, maxWidth)),
+                            Math.Max(MinimumSize.Height, Math.Min(Height, maxHeight)));
         }
 
         /// <summary>Applies the saved splitter positions once the window has its final size.</summary>
@@ -271,24 +608,14 @@ namespace SnapServerSoftPLC
 
         private void btnStartPLC_Click(object sender, EventArgs e)
         {
-            if (plcManager.StartPLC())
-            {
-                btnStartPLC.Enabled = false;
-                btnStopPLC.Enabled = true;
-                lblStatus.Text = "Running";
-                lblStatus.ForeColor = System.Drawing.Color.Green;
-            }
+            plcManager.StartPLC();
+            ApplyPlcState(plcManager.IsRunning);
         }
 
         private void btnStopPLC_Click(object sender, EventArgs e)
         {
-            if (plcManager.StopPLC())
-            {
-                btnStartPLC.Enabled = true;
-                btnStopPLC.Enabled = false;
-                lblStatus.Text = "Stopped";
-                lblStatus.ForeColor = System.Drawing.Color.Red;
-            }
+            plcManager.StopPLC();
+            ApplyPlcState(plcManager.IsRunning);
         }
 
         private void btnAddDataBlock_Click(object sender, EventArgs e)
@@ -550,7 +877,13 @@ namespace SnapServerSoftPLC
         {
             var dataBlock = TryGetSelectedDbNumber(out int dbNumber) ? plcManager.GetDataBlock(dbNumber) : null;
             btnDbSimulation.Enabled = dataBlock != null;
-            btnDbSimulation.Text = dataBlock?.IsSimulating == true ? "Stop DB Sim" : "Start DB Sim";
+            bool simulating = dataBlock?.IsSimulating == true;
+            string text = simulating ? "Stop DB Sim" : "Start DB Sim";
+            if (btnDbSimulation.Text != text)
+            {
+                btnDbSimulation.Text = text;
+                ButtonStyler.SetNormal(btnDbSimulation, simulating ? Glyphs.Stop : Glyphs.Start, Palette.Blue);
+            }
         }
 
         private void btnDbSimulation_Click(object sender, EventArgs e)
@@ -613,10 +946,14 @@ namespace SnapServerSoftPLC
                         {
                             foreach (var variable in dataBlock.Variables)
                             {
-                                var item = new ListViewItem(variable.Name) { Tag = variable };
+                                var item = new ListViewItem(variable.Name)
+                                {
+                                    Tag = variable,
+                                    ImageKey = variable.Simulation.IsActive ? "sim" : "static"
+                                };
                                 item.SubItems.Add(variable.DataType);
-                                item.SubItems.Add(variable.FullAddress); // Shows bit addressing for BOOL variables
-                                item.SubItems.Add(variable.Value?.ToString() ?? "");
+                                item.SubItems.Add(ValueFormatter.Address(variable)); // S7 notation: DBX8.0, DBW10, DBD0
+                                item.SubItems.Add(ValueFormatter.Value(variable));
                                 item.SubItems.Add(variable.Comment);
                                 string sim = variable.Simulation.Describe(variable.DataType);
                                 if (sim.Length > 0 && !dataBlock.SimulationEnabled)
@@ -637,20 +974,7 @@ namespace SnapServerSoftPLC
         private void UpdateUIForPLCState()
         {
             // Update UI buttons and status to reflect current PLC state
-            if (plcManager.IsRunning)
-            {
-                btnStartPLC.Enabled = false;
-                btnStopPLC.Enabled = true;
-                lblStatus.Text = "Running";
-                lblStatus.ForeColor = System.Drawing.Color.Green;
-            }
-            else
-            {
-                btnStartPLC.Enabled = true;
-                btnStopPLC.Enabled = false;
-                lblStatus.Text = "Stopped";
-                lblStatus.ForeColor = System.Drawing.Color.Red;
-            }
+            ApplyPlcState(plcManager.IsRunning);
         }
 
         private void timerStatus_Tick(object sender, EventArgs e)
@@ -662,20 +986,7 @@ namespace SnapServerSoftPLC
             try
             {
                 DrainStatusMessages();
-
-                var status = plcManager.GetServerStatus();
-
-                lblServerStatus.Text = status.IsRunning ? "Server: Running" : "Server: Stopped";
-                lblClients.Text = $"Clients: {status.ClientsCount}";
-
-                if (status.IsRunning && status.ClientsCount > 0)
-                {
-                    lblClients.ForeColor = System.Drawing.Color.Green;
-                }
-                else
-                {
-                    lblClients.ForeColor = System.Drawing.Color.Black;
-                }
+                UpdateStatusStrip();
 
                 if (plcManager.IsSimulationRunning)
                 {
@@ -703,7 +1014,7 @@ namespace SnapServerSoftPLC
             {
                 if (item.Tag is PLCVariable variable && item.SubItems.Count > 3)
                 {
-                    string text = variable.Value?.ToString() ?? "";
+                    string text = ValueFormatter.Value(variable);
                     if (item.SubItems[3].Text != text)
                     {
                         item.SubItems[3].Text = text;
@@ -834,22 +1145,14 @@ namespace SnapServerSoftPLC
             if (lstVariables.SelectedItems.Count > 0 && lstDataBlocks.SelectedItem != null)
             {
                 var selectedVar = lstVariables.SelectedItems[0];
-                string varName = selectedVar.Text;
-                string varType = selectedVar.SubItems[1].Text;
-                string address = selectedVar.SubItems[2].Text;
-                string varComment = selectedVar.SubItems[4].Text;
-                
-                // Parse address (could be "5" or "5.3" for BOOL)
-                int varOffset;
-                if (address.Contains("."))
-                {
-                    var parts = address.Split('.');
-                    varOffset = int.Parse(parts[0]);
-                }
-                else
-                {
-                    varOffset = int.Parse(address);
-                }
+                if (selectedVar.Tag is not PLCVariable selected)
+                    return;
+
+                // From the variable itself: the Address column shows S7 notation (F014), not a plain offset.
+                string varName = selected.Name;
+                string varType = selected.DataType;
+                int varOffset = selected.Offset;
+                string varComment = selected.Comment;
                 
                 string selectedText = lstDataBlocks.SelectedItem.ToString() ?? "";
                 if (selectedText.StartsWith("DB"))
@@ -944,7 +1247,7 @@ namespace SnapServerSoftPLC
             closing = true;
             SaveWindowLayout();
             timerStatus.Stop();
-            plcManager.StatusChanged -= PLCManager_StatusChanged;
+            plcManager.StatusReported -= PLCManager_StatusReported;
             plcManager.DataBlocksChanged -= PLCManager_DataBlocksChanged;
             healthMonitor.Dispose();
             plcManager?.Dispose();

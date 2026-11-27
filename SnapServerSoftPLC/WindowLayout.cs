@@ -31,6 +31,7 @@ namespace SnapServerSoftPLC
         /// <summary>Height of the log pane in pixels.</summary>
         public int LogHeight { get; set; }
 
+        [System.Text.Json.Serialization.JsonIgnore] // derived; not stored in the file
         public Rectangle Bounds => new(Left, Top, Width, Height);
 
         private static string FilePath => Path.Combine(AppPaths.AppDirectory, FileName);

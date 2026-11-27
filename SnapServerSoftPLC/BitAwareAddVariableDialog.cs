@@ -146,7 +146,7 @@ namespace SnapServerSoftPLC
 
             // Address instruction
             lblOffsetInstruction.Location = new Point(390, 75);
-            lblOffsetInstruction.Size = new Size(150, 20);
+            lblOffsetInstruction.Size = new Size(132, 20); // ends inside the 534 px client area
             lblOffsetInstruction.Text = "Address: 0.0";
             lblOffsetInstruction.Font = new Font(lblOffsetInstruction.Font, FontStyle.Bold);
             lblOffsetInstruction.Name = "lblOffsetInstruction";

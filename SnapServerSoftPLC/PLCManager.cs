@@ -48,9 +48,15 @@ namespace SnapServerSoftPLC
 
         public bool IsRunning => isRunning;
         public bool IsSimulationRunning => simulation.IsRunning;
+
+        /// <summary>Variables currently simulated (in blocks whose simulation is on).</summary>
+        public int SimulatedVariableCount => simulation.CountSimulatedVariables();
         public IReadOnlyDictionary<int, PLCDataBlock> DataBlocks => dataBlocks.AsReadOnly();
 
         public event EventHandler<string>? StatusChanged;
+
+        /// <summary>Same messages as <see cref="StatusChanged"/>, with their level (F014: log icons).</summary>
+        public event EventHandler<StatusReport>? StatusReported;
         public event EventHandler<PLCEventArgs>? PLCEvent;
         public event EventHandler? DataBlocksChanged;
 
@@ -102,10 +108,11 @@ namespace SnapServerSoftPLC
             {
                 // logging must never break the caller
             }
-            RaiseStatusChanged(message);
+            RaiseStatusChanged(message, level);
         }
 
-        private static LogLevel ClassifyStatus(string message, Exception? exception)
+        /// <summary>Level of a status message from its wording ("Error...", "Warning...", "Failed..."). Also used by the UI.</summary>
+        internal static LogLevel ClassifyStatus(string message, Exception? exception)
         {
             bool isWarning = message.StartsWith("Warning", StringComparison.OrdinalIgnoreCase)
                           || message.StartsWith("Cannot", StringComparison.OrdinalIgnoreCase)
@@ -118,14 +125,16 @@ namespace SnapServerSoftPLC
             return isWarning ? LogLevel.Warning : LogLevel.Information;
         }
 
-        /// <summary>Raises StatusChanged; a failing handler is logged and never reaches the caller.</summary>
-        private void RaiseStatusChanged(string message)
+        /// <summary>
+        /// Raises StatusChanged and StatusReported; a failing handler is logged and never reaches
+        /// the caller (which may be a snap7 native thread).
+        /// </summary>
+        private void RaiseStatusChanged(string message, LogLevel level)
         {
-            var handler = StatusChanged;
-            if (handler == null) return;
             try
             {
-                handler(this, message);
+                StatusChanged?.Invoke(this, message);
+                StatusReported?.Invoke(this, new StatusReport(message, level));
             }
             catch (Exception ex)
             {
@@ -1444,7 +1453,7 @@ namespace SnapServerSoftPLC
                 var (level, text) = DescribeServerEvent(serverEvent);
                 serverLog.Log(level, "{ServerEvent}", text);
                 if (level > LogLevel.Debug)
-                    RaiseStatusChanged(text);
+                    RaiseStatusChanged(text, level);
             }
             catch (Exception ex)
             {
@@ -1532,6 +1541,9 @@ namespace SnapServerSoftPLC
             GC.KeepAlive(serverEventCallback);
         }
     }
+
+    /// <summary>A status message with its level, for the UI log (F014).</summary>
+    public sealed record StatusReport(string Message, LogLevel Level);
 
     public class PLCEventArgs : EventArgs
     {

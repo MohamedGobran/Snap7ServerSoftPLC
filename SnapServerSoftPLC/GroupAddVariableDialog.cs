@@ -91,7 +91,7 @@ namespace SnapServerSoftPLC
 
             // Form properties
             this.Text = "Add Group of Variables";
-            this.Size = new Size(650, 600);
+            this.ClientSize = new Size(652, 576); // client area, so the buttons (bottom 563, right 640) fit with a 12 px margin
             this.FormBorderStyle = FormBorderStyle.FixedDialog;
             this.MaximizeBox = false;
             this.MinimizeBox = false;

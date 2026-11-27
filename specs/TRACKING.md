@@ -11,6 +11,7 @@ _Last updated: 2026-11-27_
 | F000 | Value simulation and value retention *(built before this process)* | Committed (`9cc6a3a`), owner check open | — | — | — | — | — | Covered by F001 owner checklist item 1 |
 | [F001](F001-stability-logging/) | Stability, crash fixes and logging | **Verifying** (committed) | [✓](F001-stability-logging/study.md) | [✓](F001-stability-logging/plan.md) | [✓](F001-stability-logging/spec.md) | [✓](F001-stability-logging/prd.md) | [✓](F001-stability-logging/tasks.md) | Owner checklist in tasks.md; then Gate C |
 | [F002](F002-wpf-redesign/) | WPF redesign (programme) | **Approved** — roadmap active | [✓](F002-wpf-redesign/study.md) | [✓](F002-wpf-redesign/plan.md) | n/a | n/a | n/a | F003 study after F001 is done |
+| [F014](F014-icons-and-status/) | Professional icons and status visuals | **Verifying** | [✓](F014-icons-and-status/study.md) | [✓](F014-icons-and-status/plan.md) | [✓](F014-icons-and-status/spec.md) | [✓](F014-icons-and-status/prd.md) | [✓](F014-icons-and-status/tasks.md) | Owner: 125 %/150 % scaling and the Windows 10 PC; then Gate C |
 | [F013](F013-reset-simulated-values/) | Reset simulated values (one or many variables) | **Verifying** | [✓](F013-reset-simulated-values/study.md) | [✓](F013-reset-simulated-values/plan.md) | [✓](F013-reset-simulated-values/spec.md) | [✓](F013-reset-simulated-values/prd.md) | [✓](F013-reset-simulated-values/tasks.md) | Owner checklist in tasks.md; then Gate C |
 | [F012](F012-resizable-main-window/) | Resizable main window (WinForms) | **Verifying** | [✓](F012-resizable-main-window/study.md) | [✓](F012-resizable-main-window/plan.md) | [✓](F012-resizable-main-window/spec.md) | [✓](F012-resizable-main-window/prd.md) | [✓](F012-resizable-main-window/tasks.md) | Owner checklist in tasks.md (Smart App Control blocked my run); then Gate C |
 
@@ -39,6 +40,8 @@ _Last updated: 2026-11-27_
 | 2026-11-27 | F012 | B | Ready | (completeness check) | Spec, PRD and tasks traced; within the approved plan |
 | 2026-11-27 | F013 | A | Approved as recommended | Mohamed Gobran | D1 typed value · D2 waveforms continue from it · D3 Set Value… + right-click · D4 random walk mid-range |
 | 2026-11-27 | F013 | B | Ready | (completeness check) | Spec, PRD and tasks traced; within the approved plan |
+| 2026-11-27 | F014 | A | Approved as recommended | Mohamed Gobran | D1 Windows icon font · D2 available action filled · D3 all status visuals · D4 formatted values and S7 addresses |
+| 2026-11-27 | F014 | B | Ready | (completeness check) | Spec, PRD and tasks traced; within the approved plan |
 
 ## History
 
@@ -57,3 +60,10 @@ _Last updated: 2026-11-27_
 | 2026-11-27 | F012 | Approved as recommended; spec, PRD and tasks written; docked layout, splitters, wrapping buttons, Comment column and layout memory built; builds clean; runtime check open (owner) |
 | 2026-11-27 | F013 | Registered (owner request: reset simulated values to default or a typed value, for one or many variables); study and plan written; awaiting approval |
 | 2026-11-27 | F013 | Approved as recommended; spec, PRD and tasks written; Set Value… dialog, right-click reset, Ctrl+A and waveform continuation built; builds clean; maths desk-checked; UI check open (owner) |
+| 2026-11-27 | — | Owner turned Smart App Control off (it blocked every new unsigned build on this PC, other projects included); runtime checks possible again |
+| 2026-11-27 | F012 | Owner change: Network Config moved next to Start/Stop; verified on screen |
+| 2026-11-27 | F014 | Registered (owner request: elegant professional icons for buttons and statuses); study, plan and mockup written; awaiting approval |
+| 2026-11-27 | F014 | Approved as recommended; spec, PRD and tasks written; icons, Start/Stop states, status strip, list badges, log levels built; verified with screenshots (running, stopped, minimum size) |
+| 2026-11-27 | F012 | Owner change: the owner's window (1456 × 649, Data Blocks ≈ 40 %, log 160 px) is the default arrangement; shrinks to fit smaller screens |
+| 2026-11-27 | F014 | Fix T-09: leftover badges in the Data Blocks list after widening |
+| 2026-11-27 | — | Fix (owner report): *Add Group of Variables* buttons were cut off (outer size used as client size) → client area 652 × 576; BitAware Add/Edit Variable hint label ran 6 px past the edge. All dialogs checked: every control now fits |

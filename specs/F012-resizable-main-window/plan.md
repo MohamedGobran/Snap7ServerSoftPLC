@@ -101,3 +101,5 @@ Small: one development session, plus about 5 minutes of owner checks.
 | Date | Change | Re-approved |
 |------|--------|-------------|
 | 2026-11-27 | Initial plan | — |
+| 2026-11-27 | Owner request: *Network Config* moves next to Start/Stop (no longer pinned to the right edge); *Server Status* follows it | Yes (owner request) |
+| 2026-11-27 | Owner request: the default size and arrangement are the owner's window — client 1440 × 610 (window 1456 × 649), Data Blocks 571 px wide (≈ 40 %), data area 354 px, log pane 160 px. Replaces "933 × 542, looks like before" (PRD FR-3). On screens too small for it, the first start shrinks to 95 % of the working area | Yes (owner request) |
