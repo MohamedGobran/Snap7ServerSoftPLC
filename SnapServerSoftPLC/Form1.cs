@@ -39,6 +39,7 @@ namespace SnapServerSoftPLC
             InitializeComponent();
             txtLog.MaxLength = 0; // no edit-control limit; the length is bounded by MaxLogLines
             SetUpLogContextMenu();
+            SetUpVariablesContextMenu();
 
             splitData.Panel1MinSize = DataBlocksPaneMin;
             splitData.Panel2MinSize = VariablesPaneMin;
@@ -429,39 +430,89 @@ namespace SnapServerSoftPLC
             }
         }
 
+        /// <summary>"Set Value..." (F013): start value or a typed value for every selected variable.</summary>
         private void btnUpdateValue_Click(object sender, EventArgs e)
         {
-            if (lstVariables.SelectedItems.Count > 0 && lstDataBlocks.SelectedItem != null)
+            OpenSetValueDialog();
+        }
+
+        private void OpenSetValueDialog()
+        {
+            if (!TryGetSelectedVariables(out int dbNumber, out var variables))
             {
-                var selectedVar = lstVariables.SelectedItems[0];
-                string varName = selectedVar.Text;
-                string varType = selectedVar.SubItems[1].Text;
-                string currentValue = selectedVar.SubItems[3].Text;
-                
-                string selectedText = lstDataBlocks.SelectedItem.ToString() ?? "";
-                if (selectedText.StartsWith("DB"))
-                {
-                    string dbNumberStr = selectedText.Split(' ')[0].Substring(2);
-                    if (int.TryParse(dbNumberStr, out int dbNumber))
-                    {
-                        using (var dialog = new UpdateValueDialog(varName, varType, currentValue))
-                        {
-                            if (dialog.ShowDialog() == DialogResult.OK)
-                            {
-                                if (plcManager.SetVariableValue(dbNumber, varName, dialog.NewValue))
-                                {
-                                    RefreshVariablesList();
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            else
-            {
-                MessageBox.Show("Please select a variable to update.", "No Variable Selected", 
+                MessageBox.Show("Select one or more variables first (Ctrl+A selects all).", "No Variable Selected",
                               MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
             }
+
+            using var dialog = new SetValueDialog(variables, dbNumber);
+            if (dialog.ShowDialog(this) != DialogResult.OK)
+                return;
+
+            ApplyValues(dbNumber, variables, dialog.UseStartValue ? null : dialog.TypedValue);
+        }
+
+        /// <summary>Right-click "Reset to start value": no dialog.</summary>
+        private void ResetSelectedToStartValue()
+        {
+            if (TryGetSelectedVariables(out int dbNumber, out var variables))
+                ApplyValues(dbNumber, variables, null);
+        }
+
+        private void ApplyValues(int dbNumber, IReadOnlyList<PLCVariable> variables, string? typedValue)
+        {
+            var names = variables.Select(v => v.Name).ToList();
+            if (plcManager.SetVariableValues(dbNumber, names, typedValue) > 0)
+            {
+                RefreshVariableValues(); // in place, so the selection is kept for repeated resets
+            }
+        }
+
+        private bool TryGetSelectedVariables(out int dbNumber, out IReadOnlyList<PLCVariable> variables)
+        {
+            variables = lstVariables.SelectedItems.Cast<ListViewItem>()
+                .Select(item => item.Tag as PLCVariable)
+                .Where(v => v != null)
+                .Cast<PLCVariable>()
+                .ToList();
+            return TryGetSelectedDbNumber(out dbNumber) && variables.Count > 0;
+        }
+
+        private void SetUpVariablesContextMenu()
+        {
+            var menu = new ContextMenuStrip();
+            var reset = new ToolStripMenuItem("Reset to start value", null, (s, e) => ResetSelectedToStartValue());
+            var setValue = new ToolStripMenuItem("Set value...", null, (s, e) => OpenSetValueDialog());
+            var selectAll = new ToolStripMenuItem("Select all", null, (s, e) => SelectAllVariables())
+            {
+                ShortcutKeyDisplayString = "Ctrl+A"
+            };
+            menu.Items.AddRange(new ToolStripItem[] { reset, setValue, new ToolStripSeparator(), selectAll });
+            menu.Opening += (s, e) =>
+            {
+                bool hasSelection = lstVariables.SelectedItems.Count > 0;
+                reset.Enabled = hasSelection;
+                setValue.Enabled = hasSelection;
+                selectAll.Enabled = lstVariables.Items.Count > 0;
+            };
+            lstVariables.ContextMenuStrip = menu;
+
+            lstVariables.KeyDown += (s, e) =>
+            {
+                if (e.Control && e.KeyCode == Keys.A)
+                {
+                    SelectAllVariables();
+                    e.SuppressKeyPress = true;
+                }
+            };
+        }
+
+        private void SelectAllVariables()
+        {
+            lstVariables.BeginUpdate();
+            foreach (ListViewItem item in lstVariables.Items)
+                item.Selected = true;
+            lstVariables.EndUpdate();
         }
 
         private void RefreshDataBlocksList()

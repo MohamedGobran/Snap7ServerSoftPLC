@@ -296,7 +296,7 @@
             btnUpdateValue.Name = "btnUpdateValue";
             btnUpdateValue.Size = new Size(99, 27);
             btnUpdateValue.TabIndex = 2;
-            btnUpdateValue.Text = "Update Value";
+            btnUpdateValue.Text = "Set Value...";
             btnUpdateValue.UseVisualStyleBackColor = true;
             btnUpdateValue.Click += btnUpdateValue_Click;
             //

@@ -637,6 +637,93 @@ namespace SnapServerSoftPLC
         /// Applies the same simulation settings to one or more variables of a data block
         /// (use SimulationMode.None to turn simulation off). Returns the number of variables updated.
         /// </summary>
+        /// <summary>
+        /// Sets several variables of a data block at once (F013): to their simulation start value
+        /// (<paramref name="typedText"/> null) or to a typed value. Simulated variables continue from
+        /// the new value. All or nothing: if any value is invalid, nothing changes.
+        /// Returns the number of variables changed.
+        /// </summary>
+        public int SetVariableValues(int dbNumber, IReadOnlyCollection<string> variableNames, string? typedText)
+        {
+            try
+            {
+                var dataBlock = GetDataBlock(dbNumber);
+                if (dataBlock == null)
+                {
+                    Report($"Data Block DB{dbNumber} does not exist");
+                    return 0;
+                }
+
+                // Resolve every value before touching anything.
+                var resolved = new List<(PLCVariable Variable, ResolvedValue Value)>();
+                var problems = new List<string>();
+                foreach (var name in variableNames)
+                {
+                    var variable = dataBlock.Variables.Find(v => v.Name == name);
+                    if (variable == null)
+                        problems.Add($"'{name}' not found");
+                    else if (VariableValueResolver.TryResolve(variable, typedText, out var value, out var error))
+                        resolved.Add((variable, value));
+                    else
+                        problems.Add($"{variable.Name}: {error}");
+                }
+
+                if (problems.Count > 0)
+                {
+                    Report($"Warning: Nothing changed in DB{dbNumber}: {string.Join("; ", problems)}", LogLevel.Warning);
+                    return 0;
+                }
+                if (resolved.Count == 0)
+                    return 0;
+
+                // Apply in one step. LockArea keeps S7 clients from reading a half-applied reset.
+                var snapshot = new List<SimulatedValueSnapshot>(resolved.Count);
+                lock (syncRoot)
+                {
+                    bool areaLocked = dataBlock.IsRegistered && server.LockArea(S7Server.srvAreaDB, dbNumber) == 0;
+                    try
+                    {
+                        var now = DateTime.UtcNow;
+                        foreach (var (variable, value) in resolved)
+                        {
+                            dataBlock.SetVariableValue(variable, value.Value);
+                            if (variable.Simulation.IsActive)
+                                variable.Simulation.RestartFrom(value.Raw, now);
+                            snapshot.Add(new SimulatedValueSnapshot(dbNumber, variable.Name,
+                                variable.Value?.ToString() ?? "", variable.Simulation.Phase));
+                        }
+                    }
+                    finally
+                    {
+                        if (areaLocked)
+                            server.UnlockArea(S7Server.srvAreaDB, dbNumber);
+                    }
+                }
+
+                try
+                {
+                    database.SaveSimulatedValues(snapshot);
+                }
+                catch (Exception dbEx)
+                {
+                    Report($"Warning: Failed to save the new values of DB{dbNumber}: {dbEx.Message}", dbEx);
+                }
+
+                int adjusted = resolved.Count(r => r.Value.Note != null);
+                string target = typedText == null
+                    ? "to their start values"
+                    : $"to {typedText.Trim()}";
+                string adjustedNote = adjusted > 0 ? $" ({adjusted} adjusted to the waveform range)" : "";
+                Report($"{(typedText == null ? "Reset" : "Set")} {resolved.Count} variable(s) in DB{dbNumber} {target}{adjustedNote}");
+                return resolved.Count;
+            }
+            catch (Exception ex)
+            {
+                Report($"Error setting values in DB{dbNumber}: {ex.Message}", ex);
+                return 0;
+            }
+        }
+
         public int SetVariableSimulation(int dbNumber, IEnumerable<string> variableNames, VariableSimulation settings)
         {
             try

@@ -123,7 +123,7 @@ The Snap7 Soft PLC Server is a Windows desktop application that emulates a Sieme
 - ➕ **Add Variable** - Create new variable in selected data block
 - ➕ **Add Group** - Create multiple variables at once with patterns
 - 🎯 **Bit-Aware Add** - Add BOOL variables with precise bit addressing
-- 🔄 **Update Value** - Change variable value
+- 🔄 **Set Value...** - Set or reset the value of one or more selected variables (right-click for quick reset)
 - ✏️ **Edit Variable** - Modify variable properties
 - 🗑️ **Delete Variable** - Remove variable from data block
 
@@ -230,15 +230,36 @@ The Snap7 Soft PLC Server is a Windows desktop application that emulates a Sieme
    - System validates against conflicts and size limits
 4. **Click "OK"** to save
 
-### Updating Variable Values
+### Setting and Resetting Variable Values
 
-1. **Select variable** in the list
-2. **Click "Update Value"** button
-3. **Enter new value**:
-   - BOOL: Checkbox for true/false
-   - Numbers: Enter numeric value
-   - String: Enter text
-4. **Click "OK"** to update
+Set one variable or many at once, either back to where its simulation starts or to a value you type.
+
+1. **Select the variables** in the list: click one, Ctrl/Shift-click several, or press **Ctrl+A** for all.
+2. **Click "Set Value..."** (or right-click → *Set value...*).
+3. **Choose:**
+   - **Start value (default)**: each variable goes back to where its simulation begins (table below).
+   - **This value**: one value for all selected variables. Use `.` as the decimal separator; BOOL accepts TRUE/FALSE or 1/0.
+4. **Check the preview.** It shows exactly what each variable will get. **Apply** stays disabled until the value is valid for every selected variable, and the message names the one that isn't.
+
+For one-click resets: right-click → **Reset to start value**. No dialog; the selection stays, so you can repeat it.
+
+| Simulation | Start value |
+|---|---|
+| Counter | Minimum (Maximum when it counts down) |
+| Random walk | Middle of its range |
+| Random | Minimum (the next update draws a new random value) |
+| Sine | Middle of its range: the cycle restarts |
+| Triangle, Sawtooth | Minimum: the cycle restarts |
+| Square | Maximum: the cycle restarts |
+| BOOL toggle | FALSE |
+| Not simulated | 0, 0.0, FALSE or empty text |
+
+**After a set or reset:**
+- The **simulation continues from the new value.** Counters count on from it; random walks drift from it.
+- **Waveforms continue from the point in their cycle that gives that value.** A waveform can only show values on its curve, so a value outside its range is limited to the range, and a square wave takes its nearer level. The preview shows this.
+- The new value is **held for one update interval** before the simulation moves on.
+- S7 clients see the new value immediately, and it is **saved**, so it survives a restart.
+- This works with the PLC running or stopped.
 
 ### Simulating Variable Values
 

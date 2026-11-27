@@ -143,6 +143,90 @@ namespace SnapServerSoftPLC
                 NextUpdateUtc = nowUtc.AddMilliseconds(interval);
         }
 
+        public static bool IsWaveform(SimulationMode mode) =>
+            mode is SimulationMode.Sine or SimulationMode.Triangle or SimulationMode.Sawtooth or SimulationMode.Square;
+
+        /// <summary>
+        /// The value a reset to "start" gives (F013): where this simulation begins.
+        /// Counters start at the end they count from; waveforms at the start of their cycle.
+        /// </summary>
+        public double StartValue()
+        {
+            double min = Math.Min(Min, Max);
+            double max = Math.Max(Min, Max);
+            return Mode switch
+            {
+                SimulationMode.Counter => Step >= 0 ? min : max,
+                SimulationMode.RandomWalk => min + (max - min) / 2,
+                SimulationMode.Random => min,
+                SimulationMode.Sine => min + (max - min) / 2,
+                SimulationMode.Triangle => min,
+                SimulationMode.Sawtooth => min,
+                SimulationMode.Square => max,
+                _ => 0
+            };
+        }
+
+        /// <summary>
+        /// The cycle position (0..1) at which this waveform produces <paramref name="value"/>, taking the
+        /// rising part of the cycle. Values outside the range are clamped. Start values map to 0.
+        /// </summary>
+        public double PhaseFor(double value)
+        {
+            double min = Math.Min(Min, Max);
+            double max = Math.Max(Min, Max);
+            double range = max - min;
+            if (range <= 0 || double.IsNaN(value))
+                return 0;
+
+            double r = Math.Clamp((value - min) / range, 0, 1);
+            return Mode switch
+            {
+                SimulationMode.Sawtooth => Math.Min(r, 1 - 1e-9),
+                SimulationMode.Triangle => r / 2,
+                SimulationMode.Sine => NormalizePhase(Math.Asin(2 * r - 1) / (2 * Math.PI)),
+                SimulationMode.Square => r >= 0.5 ? 0 : 0.5,
+                _ => 0
+            };
+        }
+
+        /// <summary>
+        /// Continues the simulation from <paramref name="value"/> (F013): waveforms move to the matching
+        /// point of their cycle; every mode holds the value for one interval before the next update.
+        /// </summary>
+        internal void RestartFrom(double value, DateTime nowUtc)
+        {
+            if (IsWaveform(Mode))
+                Phase = PhaseFor(value);
+
+            double period = Math.Max(PeriodSec, 0.001);
+            StartUtc = nowUtc.AddSeconds(-Phase * period);
+            NextUpdateUtc = nowUtc.AddMilliseconds(Math.Max(IntervalMs, MinIntervalMs));
+        }
+
+        /// <summary>The waveform's value at a cycle position (0..1). Used by the simulation tick and by resets.</summary>
+        public double ValueAtPhase(double phase)
+        {
+            double min = Math.Min(Min, Max);
+            double max = Math.Max(Min, Max);
+            double range = max - min;
+            return Mode switch
+            {
+                SimulationMode.Sine => min + range * (0.5 + 0.5 * Math.Sin(2 * Math.PI * phase)),
+                SimulationMode.Triangle => phase < 0.5
+                    ? min + range * phase * 2
+                    : max - range * (phase - 0.5) * 2,
+                SimulationMode.Sawtooth => min + range * phase,
+                _ => phase < 0.5 ? max : min
+            };
+        }
+
+        private static double NormalizePhase(double phase)
+        {
+            phase %= 1;
+            return phase < 0 ? phase + 1 : phase;
+        }
+
         /// <summary>
         /// Computes the next raw value. <paramref name="current"/> is the value currently in the
         /// data block, so a client that writes the variable (e.g. resets a counter) is respected.
@@ -197,15 +281,7 @@ namespace SnapServerSoftPLC
                     if (phase < 0) phase += 1;
                     Phase = phase;
 
-                    return Mode switch
-                    {
-                        SimulationMode.Sine => min + range * (0.5 + 0.5 * Math.Sin(2 * Math.PI * phase)),
-                        SimulationMode.Triangle => phase < 0.5
-                            ? min + range * phase * 2
-                            : max - range * (phase - 0.5) * 2,
-                        SimulationMode.Sawtooth => min + range * phase,
-                        _ => phase < 0.5 ? max : min
-                    };
+                    return ValueAtPhase(phase);
                 }
 
                 default:

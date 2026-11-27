@@ -11,6 +11,7 @@ _Last updated: 2026-11-27_
 | F000 | Value simulation and value retention *(built before this process)* | Committed (`9cc6a3a`), owner check open | — | — | — | — | — | Covered by F001 owner checklist item 1 |
 | [F001](F001-stability-logging/) | Stability, crash fixes and logging | **Verifying** (committed) | [✓](F001-stability-logging/study.md) | [✓](F001-stability-logging/plan.md) | [✓](F001-stability-logging/spec.md) | [✓](F001-stability-logging/prd.md) | [✓](F001-stability-logging/tasks.md) | Owner checklist in tasks.md; then Gate C |
 | [F002](F002-wpf-redesign/) | WPF redesign (programme) | **Approved** — roadmap active | [✓](F002-wpf-redesign/study.md) | [✓](F002-wpf-redesign/plan.md) | n/a | n/a | n/a | F003 study after F001 is done |
+| [F013](F013-reset-simulated-values/) | Reset simulated values (one or many variables) | **Verifying** | [✓](F013-reset-simulated-values/study.md) | [✓](F013-reset-simulated-values/plan.md) | [✓](F013-reset-simulated-values/spec.md) | [✓](F013-reset-simulated-values/prd.md) | [✓](F013-reset-simulated-values/tasks.md) | Owner checklist in tasks.md; then Gate C |
 | [F012](F012-resizable-main-window/) | Resizable main window (WinForms) | **Verifying** | [✓](F012-resizable-main-window/study.md) | [✓](F012-resizable-main-window/plan.md) | [✓](F012-resizable-main-window/spec.md) | [✓](F012-resizable-main-window/prd.md) | [✓](F012-resizable-main-window/tasks.md) | Owner checklist in tasks.md (Smart App Control blocked my run); then Gate C |
 
 ## Roadmap (approved with F002 on 2026-11-27)
@@ -36,6 +37,8 @@ _Last updated: 2026-11-27_
 | 2026-11-27 | F002 | A | Approved with changes | Mohamed Gobran | D1 new WPF app · D2 built-in WPF themes · D3 accepted · D4 data next to the exe · D5 no CI · D6 keep both apps · D7 accepted |
 | 2026-11-27 | F012 | A | Approved as recommended | Mohamed Gobran | D1 remember layout · D2 min 800 × 520 · D3 keep DPI mode · D4 Comment column grows |
 | 2026-11-27 | F012 | B | Ready | (completeness check) | Spec, PRD and tasks traced; within the approved plan |
+| 2026-11-27 | F013 | A | Approved as recommended | Mohamed Gobran | D1 typed value · D2 waveforms continue from it · D3 Set Value… + right-click · D4 random walk mid-range |
+| 2026-11-27 | F013 | B | Ready | (completeness check) | Spec, PRD and tasks traced; within the approved plan |
 
 ## History
 
@@ -52,3 +55,5 @@ _Last updated: 2026-11-27_
 | 2026-11-27 | F001 | Owner found the published app still crashing on another PC (stale x86 `e_sqlite3.dll`); T-15 fixes the publish (always copy native DLLs, folder cleanup that also works in VS) and adds a startup native-DLL check |
 | 2026-11-27 | F012 | Registered (owner request: resizable main window); study and plan written; awaiting approval |
 | 2026-11-27 | F012 | Approved as recommended; spec, PRD and tasks written; docked layout, splitters, wrapping buttons, Comment column and layout memory built; builds clean; runtime check open (owner) |
+| 2026-11-27 | F013 | Registered (owner request: reset simulated values to default or a typed value, for one or many variables); study and plan written; awaiting approval |
+| 2026-11-27 | F013 | Approved as recommended; spec, PRD and tasks written; Set Value… dialog, right-click reset, Ctrl+A and waveform continuation built; builds clean; maths desk-checked; UI check open (owner) |
